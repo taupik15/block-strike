@@ -1,0 +1,31 @@
+/* CS 1.6 Features Pack: Flashlight/Spray buttons, Touch HUD Editor, and Developer Console */
+.cs16-extra-btn{position:fixed;z-index:25;width:40px;height:40px;border-radius:50%;border:1px solid #9ba38a;background:rgba(24,31,21,.72);color:#f0dfb0;font-size:17px;display:none;align-items:center;justify-content:center;touch-action:none;user-select:none}
+body.playing:not(.pc) .cs16-extra-btn{display:flex}
+#flashlightBtn{left:max(12px,env(safe-area-inset-left));top:116px}
+#sprayBtn{left:max(60px,calc(env(safe-area-inset-left) + 48px));top:116px}
+#flashlightBtn.active{background:rgba(218,176,66,.88);color:#141a10;border-color:#fff2bd;box-shadow:0 0 10px rgba(255,220,120,.65)}
+
+/* Custom Touch HUD layout offsets */
+.bs-hud-custom{transform:translate(var(--hud-tx,0px),var(--hud-ty,0px)) scale(var(--hud-scale,1))!important;transform-origin:center center}
+body.bs-hud-editing .ui,body.bs-hud-editing .cs16-extra-btn{display:flex!important;outline:1px dashed rgba(255,220,120,.55);cursor:grab}
+body.bs-hud-editing .bs-hud-selected{outline:2px solid #ffd859!important;box-shadow:0 0 12px rgba(255,216,89,.7)}
+#csHudEditorBar{position:fixed;z-index:2500;left:50%;top:max(8px,env(safe-area-inset-top));transform:translateX(-50%);display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 12px;background:rgba(20,26,18,.95);border:1px solid #9ea88b;color:#f0dfb0;font:12px/1.2 sans-serif;max-width:96vw;border-radius:4px}
+#csHudEditorBar.hidden{display:none!important}
+#csHudEditorBar label{display:flex;align-items:center;gap:4px;font-size:11px}
+#csHudEditorBar button{padding:5px 9px;background:#2f3a29;color:#f0dfb0;border:1px solid #8a9579;cursor:pointer;font-weight:700;font-size:11px}
+#csHudEditorBar button.primary{background:#7d692c;color:#fff7d6;border-color:#e5c86b}
+
+/* CS 1.6 Developer Console */
+#csConsole{position:fixed;z-index:2600;left:50%;top:8vh;transform:translateX(-50%);width:min(680px,94vw);height:min(420px,76dvh);display:flex;flex-direction:column;background:rgba(24,30,21,.96);border:2px solid #8c967c;box-shadow:0 12px 36px rgba(0,0,0,.75);color:#dce4cc;font:12px/1.35 monospace}
+#csConsole.hidden{display:none!important}
+#csConsole header{display:flex;align-items:center;justify-content:space-between;padding:6px 10px;background:#374231;border-bottom:1px solid #768068;color:#f3d478;font-size:12px}
+#csConsole header button{background:#232b1f;color:#f0dfb0;border:1px solid #768068;padding:2px 8px;cursor:pointer}
+#csConsoleLog{flex:1;margin:0;padding:8px 10px;overflow-y:auto;white-space:pre-wrap;word-break:break-word;background:#161c14;color:#d6e2c2}
+#csConsole form{display:flex;gap:6px;padding:6px;background:#283123;border-top:1px solid #768068}
+#csConsoleInput{flex:1;padding:6px 8px;background:#121710;color:#fff2c0;border:1px solid #6d785e;font:12px monospace}
+#csConsole form button{padding:6px 12px;background:#48573f;color:#f8e6b4;border:1px solid #909c7e;font-weight:700;cursor:pointer}
+
+/* Settings extras panel */
+.cs16-extras-panel{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px;padding:8px;border:1px solid #6b765c;background:rgba(20,26,18,.65)}
+.cs16-extras-panel label{font-size:12px;color:#e9d8a6;display:flex;align-items:center;gap:6px}
+.cs16-extras-panel select,.cs16-extras-panel button{padding:5px 8px;background:#2e3829;color:#f3e2b0;border:1px solid #889477;font-size:11px;cursor:pointer}
