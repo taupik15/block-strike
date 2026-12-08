@@ -17,28 +17,34 @@ const fileSha = (rel) => sha256(fs.readFileSync(path.join(root, rel)));
 let assets = read(assetsPath);
 let worker = read(workerPath);
 
-// 1) Critical files: keep the same list, refresh each hash from the file on disk.
+const indexHtml = read(path.join(root, "index.html"));
+const activeJs = new Set(["js/map-zip-worker.js"]);
+for (const m of indexHtml.matchAll(/<script[^>]+src="(js\/[^"?#]+)/gi)) activeJs.add(m[1]);
+const activeCss = new Set();
+for (const m of indexHtml.matchAll(/<link[^>]+href="(css\/[^"?#]+)/gi)) activeCss.add(m[1]);
+
+const activeJsList = [...activeJs].filter((f) => fs.existsSync(path.join(root, f))).sort();
+const activeCssList = [...activeCss].filter((f) => fs.existsSync(path.join(root, f))).sort();
+if (!activeJsList.length) throw new Error("No active JS files found in index.html");
+
+// 1) Critical files: hash every active non-vendor JS module (including worker).
 const critMatch = assets.match(/const OFFLINE_CRITICAL_HASHES=\{[^}]*\};/);
 if (!critMatch) throw new Error("OFFLINE_CRITICAL_HASHES not found in offline-assets.js");
-const keys = [...critMatch[0].matchAll(/"(js\/[^"]+)":"[0-9a-f]{64}"/g)].map((m) => m[1]);
-if (!keys.length) throw new Error("No critical entries parsed");
 const hashes = {};
-for (const key of keys) hashes[key] = fileSha(key);
+for (const key of activeJsList) {
+  if (!key.startsWith("js/vendor/")) hashes[key] = fileSha(key);
+}
+if (!hashes["js/bsp-local-nav.js"]) throw new Error("js/bsp-local-nav.js missing from active JS list");
 assets = assets.replace(critMatch[0], "const OFFLINE_CRITICAL_HASHES=" + JSON.stringify(hashes) + ";");
 assets = assets.replace(/const OFFLINE_NAV_SHA256="[0-9a-f]{64}";/, 'const OFFLINE_NAV_SHA256="' + hashes["js/bsp-local-nav.js"] + '";');
 
-// 2) Build id: fingerprint of every shipped JS file (excludes the generated files).
-//    Any code change gives a new id, so sw.js changes and browsers pick up the update.
-const jsFiles = [];
-(function walk(dir) {
-  for (const name of fs.readdirSync(path.join(root, dir))) {
-    const rel = path.posix.join(dir, name);
-    if (fs.statSync(path.join(root, rel)).isDirectory()) walk(rel);
-    else if (name.endsWith(".js")) jsFiles.push(rel);
-  }
-})("js");
-jsFiles.sort();
-const fingerprint = sha256(jsFiles.map((f) => f + ":" + fileSha(f)).join("\n")).slice(0, 12);
+// 2) Build id: fingerprint of index.html, manifest.webmanifest, active CSS, and active JS.
+//    Any change to HTML, CSS, or active JS yields a new build id so sw.js updates cleanly.
+const shellFiles = ["index.html", "manifest.webmanifest", ...activeCssList, ...activeJsList].filter((f) =>
+  fs.existsSync(path.join(root, f))
+);
+shellFiles.sort();
+const fingerprint = sha256(shellFiles.map((f) => f + ":" + fileSha(f)).join("\n")).slice(0, 12);
 const build = "AR11.10.22I-" + fingerprint;
 assets = assets.replace(/const OFFLINE_BUILD="[^"]*";/, 'const OFFLINE_BUILD="' + build + '";');
 
@@ -51,4 +57,14 @@ if (read(assetsPath) === assets && read(workerPath) === worker) {
 }
 fs.writeFileSync(assetsPath, assets, "utf8");
 fs.writeFileSync(workerPath, worker, "utf8");
-console.log("Offline hashes updated: " + build + " (" + keys.length + " critical, " + jsFiles.length + " js files).");
+console.log(
+  "Offline hashes updated: " +
+    build +
+    " (" +
+    Object.keys(hashes).length +
+    " critical JS, " +
+    activeCssList.length +
+    " CSS, " +
+    shellFiles.length +
+    " shell files)."
+);
