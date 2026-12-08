@@ -191,15 +191,17 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onPause() {
         activityPaused = true;
-        notifyLifecycle();
         if (webView != null) webView.onPause();
         super.onPause();
     }
     @Override protected void onResume() {
         super.onResume();
         activityPaused = false;
-        if (webView != null) webView.onResume();
-        notifyLifecycle();
+        if (webView != null) {
+            webView.onResume();
+            notifyLifecycle();
+            webView.postDelayed(this::immersive, 180);
+        }
         immersive();
     }
     @Override protected void onDestroy() {
