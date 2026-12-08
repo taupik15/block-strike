@@ -38,18 +38,22 @@ if (!hashes["js/bsp-local-nav.js"]) throw new Error("js/bsp-local-nav.js missing
 assets = assets.replace(critMatch[0], "const OFFLINE_CRITICAL_HASHES=" + JSON.stringify(hashes) + ";");
 assets = assets.replace(/const OFFLINE_NAV_SHA256="[0-9a-f]{64}";/, 'const OFFLINE_NAV_SHA256="' + hashes["js/bsp-local-nav.js"] + '";');
 
-// 1b) Keep OFFLINE_SHELL in sync with all active CSS/JS files from index.html.
+// 1b) Keep OFFLINE_SHELL in sync with all active CSS/JS files from index.html and touch icon SVGs.
+const touchIconsDir = path.join(root, "assets", "touch-icons");
+const touchIconsList = fs.existsSync(touchIconsDir)
+  ? fs.readdirSync(touchIconsDir).filter((f) => f.endsWith(".svg")).sort().map((f) => "assets/touch-icons/" + f)
+  : [];
 const shellMatch = assets.match(/const OFFLINE_SHELL=\[[^\]]*\];/);
 if (shellMatch) {
   const existingShell = JSON.parse(shellMatch[0].slice("const OFFLINE_SHELL=".length, -1));
   const shellSet = new Set(existingShell);
-  for (const f of [...activeCssList, ...activeJsList]) shellSet.add(f);
+  for (const f of [...activeCssList, ...activeJsList, ...touchIconsList]) shellSet.add(f);
   assets = assets.replace(shellMatch[0], "const OFFLINE_SHELL=" + JSON.stringify([...shellSet]) + ";");
 }
 
-// 2) Build id: fingerprint of index.html, manifest.webmanifest, active CSS, and active JS.
-//    Any change to HTML, CSS, or active JS yields a new build id so sw.js updates cleanly.
-const shellFiles = ["index.html", "manifest.webmanifest", ...activeCssList, ...activeJsList].filter((f) =>
+// 2) Build id: fingerprint of index.html, manifest.webmanifest, active CSS, active JS, and touch icons.
+//    Any change yields a new build id so sw.js updates cleanly without clearing user IndexedDB data.
+const shellFiles = ["index.html", "manifest.webmanifest", ...activeCssList, ...activeJsList, ...touchIconsList].filter((f) =>
   fs.existsSync(path.join(root, f))
 );
 shellFiles.sort();
