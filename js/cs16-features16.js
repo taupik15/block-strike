@@ -1,28 +1,20 @@
-/* CS 1.6 Features Pack (Batch 2–4):
- * - Real Flashlight (F / HUD toggle) with THREE.SpotLight
- * - Spray Logo decal (T / HUD button)
+/* CS 1.6 Features Pack (Batch 2–4 + UI/Touch Polish):
+ * - Spray Logo decal (T / native #sprayBtn) with 4.5m reach & HUD feedback
  * - F1 Autobuy / F2 Rebuy aliases
- * - Custom Touch HUD Layout Editor (drag, scale, opacity, persisted in localStorage)
- * - CS 1.6 Developer Console (~ / Menu button)
+ * - CS 1.6 Developer Console (~ / Settings button)
  * - Team Deathmatch (TDM) & Deathmatch (FFA) instant-respawn mode
+ * - Delegates Flashlight & Touch HUD Layout Editor to native Phase13 / Phase9 (no duplicates)
  */
 const CS16Features = (() => {
  'use strict';
- const HUD_STORAGE_KEY = 'bs.touchHudLayout.v1';
  const MODE_STORAGE_KEY = 'bs.matchMode.v1';
- const EDITABLE_IDS = [
-  'fire', 'ads', 'jump', 'crouchBtn', 'rel', 'swap', 'walkBtn',
-  'dropBtn', 'buybtn', 'radioBtn', 'scoreBtn', 'grenadeBtn',
-  'bombUse', 'nvgBtn', 'flashlightBtn', 'sprayBtn'
- ];
 
- let flashLight = null, flashTarget = null, flashOn = false;
  let sprayDecals = [], sprayTex = null, lastSprayAt = -10;
  let matchMode = 'standard'; // 'standard' | 'tdm' | 'dm'
  let playerRespawnAt = 0, dmGoalKills = 50;
  const botRespawnQueue = [];
  const consoleHistory = [];
- let historyIdx = -1, consoleOpen = false, hudEditOpen = false, selectedHudEl = null;
+ let historyIdx = -1, consoleOpen = false;
 
  try {
   const savedMode = localStorage.getItem(MODE_STORAGE_KEY);
@@ -31,48 +23,35 @@ const CS16Features = (() => {
 
  function byId(id) { return document.getElementById(id); }
 
- /* ---------------- 1. FLASHLIGHT (F) ---------------- */
- function ensureFlashlight() {
-  if (flashLight || typeof THREE === 'undefined' || typeof S === 'undefined' || typeof cam === 'undefined' || !S || !cam) return;
-  flashLight = new THREE.SpotLight(0xfff4dc, 0, 24, Math.PI / 5.2, 0.55, 1.35);
-  flashTarget = new THREE.Object3D();
-  flashTarget.position.set(0, 0, -10);
-  cam.add(flashLight);
-  cam.add(flashTarget);
-  flashLight.target = flashTarget;
-  if (!cam.parent) S.add(cam);
- }
+ /* ---------------- 1. FLASHLIGHT (delegated to Phase13) ---------------- */
  function toggleFlashlight(force) {
-  if (typeof running === 'undefined' || !running) return;
-  ensureFlashlight();
-  flashOn = typeof force === 'boolean' ? force : !flashOn;
-  if (flashLight) flashLight.intensity = flashOn ? 2.4 : 0;
-  const btn = byId('flashlightBtn');
-  if (btn) btn.classList.toggle('active', flashOn);
-  if (typeof snd === 'function') snd(0.14, 0.04, flashOn ? 1900 : 1400);
+  if (typeof Phase13 !== 'undefined' && typeof Phase13.toggleFlashlight === 'function') {
+   return Phase13.toggleFlashlight(force);
+  }
+  return false;
  }
 
- /* ---------------- 2. SPRAY LOGO (T) ---------------- */
+ /* ---------------- 2. SPRAY LOGO (T / #sprayBtn) ---------------- */
  function getSprayTexture() {
   if (sprayTex) return sprayTex;
   const cv = document.createElement('canvas');
   cv.width = cv.height = 128;
   const ctx = cv.getContext('2d');
   ctx.clearRect(0, 0, 128, 128);
-  ctx.strokeStyle = '#ffae00';
+  ctx.strokeStyle = '#ffb82e';
   ctx.lineWidth = 8;
   ctx.beginPath();
   ctx.arc(64, 64, 52, 0, Math.PI * 2);
   ctx.stroke();
-  ctx.fillStyle = 'rgba(20, 24, 18, 0.72)';
+  ctx.fillStyle = 'rgba(20, 24, 18, 0.78)';
   ctx.fill();
-  ctx.fillStyle = '#ffae00';
+  ctx.fillStyle = '#ffb82e';
   ctx.font = 'bold 46px Arial, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText('BS', 64, 56);
-  ctx.font = 'bold 14px monospace';
-  ctx.fillStyle = '#f5e1a4';
+  ctx.font = 'bold 15px monospace';
+  ctx.fillStyle = '#fff1c2';
   ctx.fillText('1.6', 64, 92);
   sprayTex = new THREE.CanvasTexture(cv);
   return sprayTex;
@@ -86,21 +65,27 @@ const CS16Features = (() => {
   sprayDecals.length = 0;
  }
  function placeSpray() {
-  if (typeof running === 'undefined' || !running || typeof inputBlocked === 'function' && inputBlocked()) return;
+  if (typeof running === 'undefined' || !running) return false;
+  if (document.body.classList.contains('layout-edit')) return false;
+  if (typeof inputBlocked === 'function' && inputBlocked()) return false;
+  if (typeof Phase13 !== 'undefined' && Phase13.isSpectating?.()) return false;
   const now = performance.now() / 1000;
-  if (now - lastSprayAt < 6) {
+  if (now - lastSprayAt < 5) {
    if (typeof say === 'function') say('SPRAY COOLDOWN');
-   return;
+   return false;
   }
-  if (typeof cam === 'undefined' || typeof obsM === 'undefined' || !obsM.length || typeof S === 'undefined') return;
+  if (typeof cam === 'undefined' || typeof obsM === 'undefined' || !obsM.length || typeof S === 'undefined') return false;
   const dir = new THREE.Vector3();
   cam.getWorldDirection(dir);
-  const rc = new THREE.Raycaster(cam.position, dir, 0.05, 3.4);
+  const rc = new THREE.Raycaster(cam.position, dir, 0.05, 4.5);
   const hit = rc.intersectObjects(obsM, true).find(x => x.object.visible !== false && x.face);
-  if (!hit) return;
+  if (!hit) {
+   if (typeof say === 'function') say('DEKATI TEMBOK UNTUK SPRAY');
+   return false;
+  }
   const normal = hit.face.normal.clone().transformDirection(hit.object.matrixWorld).normalize();
   if (normal.dot(dir) > 0) normal.negate();
-  const geo = new THREE.PlaneGeometry(0.76, 0.76);
+  const geo = new THREE.PlaneGeometry(0.8, 0.8);
   const mat = new THREE.MeshBasicMaterial({
    map: getSprayTexture(),
    transparent: true,
@@ -109,7 +94,7 @@ const CS16Features = (() => {
    polygonOffsetFactor: -4
   });
   const mesh = new THREE.Mesh(geo, mat);
-  mesh.position.copy(hit.point).addScaledVector(normal, 0.015);
+  mesh.position.copy(hit.point).addScaledVector(normal, 0.018);
   mesh.lookAt(mesh.position.clone().add(normal));
   S.add(mesh);
   sprayDecals.push(mesh);
@@ -121,120 +106,14 @@ const CS16Features = (() => {
   }
   lastSprayAt = now;
   if (typeof snd === 'function') snd(0.18, 0.14, 2400);
+  if (typeof say === 'function') say('SPRAYED!');
+  return true;
  }
 
- /* ---------------- 3. CUSTOM TOUCH HUD LAYOUT EDITOR ---------------- */
- function loadHudLayout() {
-  try { return JSON.parse(localStorage.getItem(HUD_STORAGE_KEY) || '{}') || {}; }
-  catch (_) { return {}; }
- }
- function saveHudLayout(data) {
-  try { localStorage.setItem(HUD_STORAGE_KEY, JSON.stringify(data)); } catch (_) {}
- }
- function applyHudLayout() {
-  const data = loadHudLayout();
-  for (const id of EDITABLE_IDS) {
-   const el = byId(id);
-   if (!el) continue;
-   const cfg = data[id];
-   if (!cfg) {
-    el.style.removeProperty('--hud-tx');
-    el.style.removeProperty('--hud-ty');
-    el.style.removeProperty('--hud-scale');
-    el.style.removeProperty('opacity');
-    el.classList.remove('bs-hud-custom');
-    continue;
-   }
-   el.classList.add('bs-hud-custom');
-   el.style.setProperty('--hud-tx', (cfg.tx || 0) + 'px');
-   el.style.setProperty('--hud-ty', (cfg.ty || 0) + 'px');
-   el.style.setProperty('--hud-scale', String(cfg.scale ?? 1));
-   if (typeof cfg.opacity === 'number') el.style.opacity = String(cfg.opacity);
-  }
- }
- function createHudEditorUI() {
-  if (byId('csHudEditorBar')) return;
-  const bar = document.createElement('div');
-  bar.id = 'csHudEditorBar';
-  bar.className = 'hidden';
-  const title = document.createElement('strong');
-  title.textContent = 'TOUCH HUD EDITOR — Drag tombol untuk memindahkan';
-  const selLabel = document.createElement('span');
-  selLabel.id = 'csHudSelLabel';
-  selLabel.textContent = 'Pilih tombol';
-  const sizeWrap = document.createElement('label');
-  sizeWrap.textContent = 'Size ';
-  const sizeIn = document.createElement('input');
-  sizeIn.id = 'csHudSize'; sizeIn.type = 'range'; sizeIn.min = '60'; sizeIn.max = '160'; sizeIn.value = '100';
-  sizeWrap.appendChild(sizeIn);
-  const opWrap = document.createElement('label');
-  opWrap.textContent = 'Opacity ';
-  const opIn = document.createElement('input');
-  opIn.id = 'csHudOpacity'; opIn.type = 'range'; opIn.min = '30'; opIn.max = '100'; opIn.value = '100';
-  opWrap.appendChild(opIn);
-  const resetBtn = document.createElement('button');
-  resetBtn.type = 'button'; resetBtn.textContent = 'RESET DEFAULT';
-  const doneBtn = document.createElement('button');
-  doneBtn.type = 'button'; doneBtn.className = 'primary'; doneBtn.textContent = 'SAVE & CLOSE';
-  bar.append(title, selLabel, sizeWrap, opWrap, resetBtn, doneBtn);
-  document.body.appendChild(bar);
-
-  function updateSelected(patch) {
-   if (!selectedHudEl) return;
-   const data = loadHudLayout();
-   const cur = data[selectedHudEl.id] || { tx: 0, ty: 0, scale: 1, opacity: 1 };
-   data[selectedHudEl.id] = { ...cur, ...patch };
-   saveHudLayout(data);
-   applyHudLayout();
-  }
-  sizeIn.addEventListener('input', () => updateSelected({ scale: Number(sizeIn.value) / 100 }));
-  opIn.addEventListener('input', () => updateSelected({ opacity: Number(opIn.value) / 100 }));
-  resetBtn.addEventListener('click', () => {
-   saveHudLayout({});
-   applyHudLayout();
-   sizeIn.value = '100';
-   opIn.value = '100';
-  });
-  doneBtn.addEventListener('click', () => setHudEditor(false));
-
-  let drag = null;
-  document.addEventListener('pointerdown', e => {
-   if (!hudEditOpen) return;
-   const el = e.target?.closest?.(EDITABLE_IDS.map(id => '#' + id).join(','));
-   if (!el) return;
-   e.preventDefault(); e.stopPropagation();
-   if (selectedHudEl) selectedHudEl.classList.remove('bs-hud-selected');
-   selectedHudEl = el;
-   el.classList.add('bs-hud-selected');
-   const data = loadHudLayout();
-   const cur = data[el.id] || { tx: 0, ty: 0, scale: 1, opacity: 1 };
-   selLabel.textContent = '#' + el.id;
-   sizeIn.value = String(Math.round((cur.scale ?? 1) * 100));
-   opIn.value = String(Math.round((cur.opacity ?? 1) * 100));
-   drag = { el, sx: e.clientX, sy: e.clientY, bx: cur.tx || 0, by: cur.ty || 0, pid: e.pointerId };
-   el.setPointerCapture?.(e.pointerId);
-  }, true);
-  document.addEventListener('pointermove', e => {
-   if (!drag || e.pointerId !== drag.pid) return;
-   e.preventDefault(); e.stopPropagation();
-   updateSelected({ tx: Math.round(drag.bx + (e.clientX - drag.sx)), ty: Math.round(drag.by + (e.clientY - drag.sy)) });
-  }, true);
-  const endDrag = e => { if (drag && e.pointerId === drag.pid) drag = null; };
-  document.addEventListener('pointerup', endDrag, true);
-  document.addEventListener('pointercancel', endDrag, true);
- }
+ /* ---------------- 3. TOUCH HUD LAYOUT EDITOR (delegated to Phase9) ---------------- */
  function setHudEditor(on) {
-  createHudEditorUI();
-  hudEditOpen = !!on;
-  document.body.classList.toggle('bs-hud-editing', hudEditOpen);
-  byId('csHudEditorBar')?.classList.toggle('hidden', !hudEditOpen);
-  if (hudEditOpen) {
-   byId('settingsScreen')?.classList.add('hidden');
-   byId('menu')?.classList.add('hidden');
-  } else if (selectedHudEl) {
-   selectedHudEl.classList.remove('bs-hud-selected');
-   selectedHudEl = null;
-  }
+  if (on) byId('controlLayoutBtn')?.click();
+  else if (typeof Phase9 !== 'undefined') Phase9.cancelEdit?.();
  }
 
  /* ---------------- 4. CS 1.6 CONSOLE (~) ---------------- */
@@ -441,6 +320,7 @@ const CS16Features = (() => {
  }
  function update(dt) {
   if (typeof running === 'undefined' || !running) return;
+  if (typeof Phase13 !== 'undefined') Phase13.updateFlashlight?.();
   if (isRespawnMode()) {
    // Keep buy available anytime in DM/TDM
    if (typeof buyTime !== 'undefined' && buyTime < 60) buyTime = 999;
@@ -480,24 +360,20 @@ const CS16Features = (() => {
   }
  }
 
- /* ---------------- 6. INJECT HUD BUTTONS, SETTINGS & KEYBINDS ---------------- */
+ /* ---------------- 6. BIND NATIVE #sprayBtn, SETTINGS & KEYBINDS ---------------- */
  function mountUI() {
-  // Mobile Flashlight & Spray buttons
-  if (!byId('flashlightBtn')) {
-   const fb = document.createElement('button');
-   fb.id = 'flashlightBtn'; fb.type = 'button'; fb.className = 'ui cs16-extra-btn';
-   fb.title = 'Flashlight (F)'; fb.textContent = '🔦';
-   fb.onclick = e => { e.stopPropagation(); toggleFlashlight(); };
-   document.body.appendChild(fb);
+  // Bind native #sprayBtn (defined in index.html & styled by Phase9) on pointerdown
+  const sb = byId('sprayBtn');
+  if (sb && !sb.dataset.sprayBound) {
+   sb.dataset.sprayBound = '1';
+   sb.addEventListener('pointerdown', e => {
+    if (document.body.classList.contains('layout-edit')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    placeSpray();
+   });
   }
-  if (!byId('sprayBtn')) {
-   const sb = document.createElement('button');
-   sb.id = 'sprayBtn'; sb.type = 'button'; sb.className = 'ui cs16-extra-btn';
-   sb.title = 'Spray Logo (T)'; sb.textContent = '🎨';
-   sb.onclick = e => { e.stopPropagation(); placeSpray(); };
-   document.body.appendChild(sb);
-  }
-  // Inject Settings controls: Match Mode, Touch HUD Editor, Console
+  // Inject Settings controls: Match Mode & Console (HUD layout uses native #controlLayoutBtn)
   const settings = byId('settingsScreen');
   if (settings && !byId('cs16ExtrasPanel')) {
    const box = settings.querySelector('.panel, .settings-body, .modal-body') || settings;
@@ -514,25 +390,18 @@ const CS16Features = (() => {
    sel.value = matchMode;
    sel.addEventListener('change', () => setMatchMode(sel.value));
    lbl.appendChild(sel);
-   const hudBtn = document.createElement('button');
-   hudBtn.type = 'button'; hudBtn.textContent = 'EDIT TOUCH HUD LAYOUT';
-   hudBtn.onclick = () => setHudEditor(true);
    const conBtn = document.createElement('button');
    conBtn.type = 'button'; conBtn.textContent = 'OPEN CONSOLE (~)';
    conBtn.onclick = () => { settings.classList.add('hidden'); setConsole(true); };
-   panel.append(lbl, hudBtn, conBtn);
+   panel.append(lbl, conBtn);
    box.appendChild(panel);
   }
-  applyHudLayout();
  }
 
  addEventListener('keydown', e => {
   if (e.target?.closest?.('input,select,textarea,[contenteditable]')) return;
   if (e.code === 'Backquote') { e.preventDefault(); setConsole(); return; }
-  if (consoleOpen || hudEditOpen) return;
-  if (e.code === 'KeyF' && !e.repeat && typeof running !== 'undefined' && running && !(typeof inputBlocked === 'function' && inputBlocked())) {
-   toggleFlashlight();
-  }
+  if (consoleOpen || document.body.classList.contains('layout-edit')) return;
   if (e.code === 'KeyT' && !e.repeat && typeof running !== 'undefined' && running && !(typeof inputBlocked === 'function' && inputBlocked())) {
    placeSpray();
   }
@@ -550,7 +419,7 @@ const CS16Features = (() => {
 
  return Object.freeze({
   toggleFlashlight, placeSpray, clearSprays,
-  setHudEditor, applyHudLayout,
+  setHudEditor,
   setConsole, execCommand,
   setMatchMode, isRespawnMode, onBotDeath, update,
   get matchMode() { return matchMode; }

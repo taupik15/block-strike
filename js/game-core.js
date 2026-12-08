@@ -2103,38 +2103,41 @@ if(e.code==='KeyJ'&&!e.repeat)Phase9.dropPlayerWeapon();if(e.code==='Digit5'&&!e
 addEventListener('keyup',e=>{if(e.code==='KeyG')Phase9.commitGrenade();if(e.code==='KeyE'){if(BombMode.holdUse)BombMode.holdUse(false);else BombMode.hold(false)};if(kmap[e.code])K[kmap[e.code]]=0;if(e.code==='Space')jmp=false;if(e.code==='ShiftLeft'||e.code==='ShiftRight')walkHeld=false;if(e.code==='ControlLeft'||e.code==='ControlRight')Phase9.setCrouchInput(false)});
 Phase14E.install(document);
 function suspendGameplayInput(){
- if(inputSuspended)return;inputSuspended=true;
+ // Always clear active pointers/captures even if already suspended (handles swipe-up app-switch).
  resetInputs();P.jumpHeld=false;Phase10.closeRadio();setScoreboard(false);
+ if(inputSuspended)return;inputSuspended=true;
  resetWeaponVoices();CS16SFX.reset?.();LocalMapMedia.pauseAmbient?.();Phase10.resetVoices?.();
  if(AC&&AC.state==='running')AC.suspend().catch(()=>{});
 }
 
 function resumeGameplayInput(time=performance.now(),force=false){
  if(document.hidden||nativeInputPaused)return false;
- // Focus/pageshow/visibilitychange can arrive in any order on iOS. A second
- // resume must not cancel pointers acquired after the first resume.
  const wasSuspended=inputSuspended;
+ // Always clear stale pointers from backgrounding before the next user touch arrives.
+ resetInputs();P.jumpHeld=false;inputSuspended=false;
  if(!wasSuspended&&!force)return false;
- if(wasSuspended){resetInputs();P.jumpHeld=false;inputSuspended=false;}
  t0=time;if(typeof FrameLimiter!=='undefined')FrameLimiter.reset();
- if(R&&cam&&viewCamera){resizeGameViewport();queueGameViewportResize()}
+ if(R&&cam&&viewCamera){
+  resizeGameViewport();queueGameViewportResize();
+  setTimeout(()=>{if(!document.hidden&&R&&cam&&viewCamera)queueGameViewportResize();},220);
+ }
  return true;
 }
 for(const type of ['blur','pagehide'])addEventListener(type,suspendGameplayInput);
 addEventListener('focus',()=>resumeGameplayInput());
 addEventListener('pageshow',e=>resumeGameplayInput(performance.now(),!!e.persisted));
 addEventListener('orientationchange',()=>{
- // Rotation only changes viewport geometry. Do not cancel a new touch when
- // WebKit sends this event after focus and after the player's first gesture.
  if(!document.hidden&&R&&cam&&viewCamera)queueGameViewportResize();
 });
 // APK sends activity lifecycle events; browser focus alone must not resume a paused Activity.
 if(navigator.userAgent.includes('BlockStrikeAndroid/')){
  document.addEventListener('blockstrike:native-lifecycle',e=>{
   nativeInputPaused=e.detail?.paused===true;
-  if(nativeInputPaused)suspendGameplayInput();else resumeGameplayInput();
+  if(nativeInputPaused)suspendGameplayInput();else resumeGameplayInput(performance.now(),true);
  });
  window.__bsHandleNativeBack=function(){
+  const con=$('csConsole');if(con&&!con.classList.contains('hidden')){CS16Features?.setConsole?.(false);return true;}
+  const ce=$('controlEditor');if(ce&&!ce.classList.contains('hidden')){$('layoutCancel')?.click();return true;}
   if(!$('buyMenu').classList.contains('hidden')){closeBuyMenu();return true;}
   if(!$('radioOverlay')?.classList.contains('hidden')){Phase10.closeRadio();return true;}
   for(const oid of ['weaponImportScreen','characterImportScreen','settingsScreen','creditsScreen','classScreen','teamScreen','matchConfigScreen','mapScreen']){
@@ -2146,14 +2149,17 @@ if(navigator.userAgent.includes('BlockStrikeAndroid/')){
 }
 document.addEventListener('pointerlockchange',()=>{if(!document.pointerLockElement){fl=false;mouseSecondaryHeld=false;if(adsPointer===null)secondaryHeld=false;if(!fh)firedLatch=false;}});
 document.addEventListener('freeze',suspendGameplayInput);
-document.addEventListener('resume',()=>resumeGameplayInput());
-document.addEventListener('visibilitychange',()=>{if(document.hidden)suspendGameplayInput();else resumeGameplayInput()});
-// Capture before any control claims the new pointer. No preventDefault or delayed reset:
-// the first fresh tap must work, including a tap on fire or a scrollable menu.
+document.addEventListener('resume',()=>resumeGameplayInput(performance.now(),true));
+document.addEventListener('visibilitychange',()=>{if(document.hidden)suspendGameplayInput();else resumeGameplayInput(performance.now(),true)});
+// Never call resetInputs() inside pointerdown/touchstart capture — doing so cancels
+// the user's fresh touch after returning from another app. Only clear suspension state.
 function recoverBeforeInput(e){
- if(document.hidden||nativeInputPaused||e.isTrusted===false)return;
- const time=performance.now();
- if(inputSuspended)resumeGameplayInput(time,true);
+ if(document.hidden||e.isTrusted===false)return;
+ if(nativeInputPaused){nativeInputPaused=false;}
+ if(inputSuspended){
+  inputSuspended=false;
+  t0=performance.now();if(typeof FrameLimiter!=='undefined')FrameLimiter.reset();
+ }
  if(e.isTrusted!==false&&AC&&(AC.state==='suspended'||AC.state==='interrupted'))AC.resume().catch(()=>{});
 }
 for(const type of ['pointerdown','keydown','touchstart'])addEventListener(type,recoverBeforeInput,{capture:true,passive:true});

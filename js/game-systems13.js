@@ -7,7 +7,49 @@ const Phase13=(()=>{
  const freePos=new THREE.Vector3(),mapCenter=new THREE.Vector3(),specKeys={forward:false,back:false,left:false,right:false,up:false,down:false};
  let specGesture=null,specAnalog=null,specViewToken=0;
 
- let flashlight=null,flashTarget=null,lightEnabled=false,hand='right',returningToGame=false;
+ let flashlight=null,flashTarget=null,flashBeam=null,flashBeamTex=null,lightEnabled=false,hand='right',returningToGame=false;
+ const _flDir=new THREE.Vector3(),_flRay=new THREE.Raycaster(),_flNorm=new THREE.Vector3();
+ function getFlashBeamTex(){
+  if(flashBeamTex)return flashBeamTex;
+  const cv=document.createElement('canvas');cv.width=cv.height=128;
+  const ctx=cv.getContext('2d'),g=ctx.createRadialGradient(64,64,4,64,64,62);
+  g.addColorStop(0,'rgba(255,248,220,0.92)');
+  g.addColorStop(0.38,'rgba(255,238,190,0.58)');
+  g.addColorStop(0.72,'rgba(255,220,150,0.20)');
+  g.addColorStop(1,'rgba(255,200,120,0)');
+  ctx.fillStyle=g;ctx.fillRect(0,0,128,128);
+  flashBeamTex=new THREE.CanvasTexture(cv);
+  return flashBeamTex;
+ }
+ function ensureFlashBeam(){
+  if(flashBeam||typeof S==='undefined'||!S)return;
+  const geo=new THREE.PlaneGeometry(1,1);
+  const mat=new THREE.MeshBasicMaterial({map:getFlashBeamTex(),blending:THREE.AdditiveBlending,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-4,opacity:.72});
+  flashBeam=new THREE.Mesh(geo,mat);flashBeam.visible=false;flashBeam.frustumCulled=false;flashBeam.renderOrder=4;
+  S.add(flashBeam);
+ }
+ function updateFlashlight(){
+  if(!lightEnabled||!running||spectating||typeof cam==='undefined'||!cam){
+   if(flashBeam)flashBeam.visible=false;
+   return;
+  }
+  ensureFlashBeam();
+  if(!flashBeam||typeof obsM==='undefined'||!obsM.length){if(flashBeam)flashBeam.visible=false;return;}
+  if(flashBeam.parent!==S&&S)S.add(flashBeam);
+  cam.getWorldDirection(_flDir);
+  _flRay.set(cam.position,_flDir);_flRay.near=0.1;_flRay.far=26;
+  const hits=_flRay.intersectObjects(obsM,true);
+  const hit=hits.find(h=>h.object.visible!==false&&h.face);
+  if(!hit){flashBeam.visible=false;return;}
+  _flNorm.copy(hit.face.normal).transformDirection(hit.object.matrixWorld).normalize();
+  if(_flNorm.dot(_flDir)>0)_flNorm.negate();
+  const dist=hit.distance,size=Math.max(1.15,Math.min(4.8,0.85+dist*0.20));
+  flashBeam.position.copy(hit.point).addScaledVector(_flNorm,0.035);
+  flashBeam.lookAt(flashBeam.position.x+_flNorm.x,flashBeam.position.y+_flNorm.y,flashBeam.position.z+_flNorm.z);
+  flashBeam.scale.set(size,size,1);
+  flashBeam.material.opacity=Math.max(0.08,Math.min(0.78,0.82*(1-dist/26)));
+  flashBeam.visible=true;
+ }
  const bloodDecals=[],bloodBursts=[],bulletDecals=[];
  function moveSpeed(k,options){return BSP.maxSpeed(k,options)}
  function isSpectating(){return spectating}
@@ -30,6 +72,8 @@ const Phase13=(()=>{
  }
  function toggleFlashlight(){if(blocked())return false;lightEnabled=!lightEnabled;
   if(flashlight)flashlight.visible=lightEnabled;
+  if(flashBeam&&!lightEnabled)flashBeam.visible=false;
+  if(typeof snd==='function')snd(.14,.04,lightEnabled?1900:1400);
   $('flashBtn').classList.toggle('active',lightEnabled);say(lightEnabled?'FLASHLIGHT ON':'FLASHLIGHT OFF');return true}
  function renderWeaponSelector(){const host=$('weaponItems');host.replaceChildren();
   const shield=Phase14C.hasShield(inventory),cats=shield?[[ 'PISTOL + SHIELD',['shield']],['KNIFE',inventory.filter(k=>k==='knife')]]:[['PRIMARY',inventory.filter(k=>W[k]?.slot==='primary')],['SECONDARY',inventory.filter(k=>W[k]?.slot==='pistol')],['KNIFE',inventory.filter(k=>k==='knife')]];
@@ -74,7 +118,7 @@ const Phase13=(()=>{
  }
  function resetMatch(){spectating=false;deadThisRound=false;queuedTeam=null;resetSpecView();resetSpecMovement();specMode='first';autoDirector=true;directorClock=0;mapHeight=44;
   $('specMode').value='first';$('spectatorHud').classList.add('hidden');$('spectatorTop').classList.add('hidden');$('spectatorMove').classList.add('hidden');document.body.classList.remove('spectating');
-  lightEnabled=false;if(flashlight)flashlight.visible=false;$('flashBtn').classList.remove('active');clearBlood()}
+  lightEnabled=false;if(flashlight)flashlight.visible=false;if(flashBeam)flashBeam.visible=false;$('flashBtn').classList.remove('active');clearBlood()}
  function beforeRound(){const changed=!!queuedTeam&&queuedTeam!==playerTeam;
   if(changed){playerTeam=queuedTeam;playerClass=(playerTeam==='CT'?'gign':'arctic');createPlayerClass();Phase10.resetMatch();money=window.PhaseMenu15?.rules.startMoney??800}
   if(deadThisRound||changed){armor=0;helmet=false;defuseKit=false;nightVision=false;grenades={he:0,flash:0,smoke:0};
@@ -256,7 +300,7 @@ const Phase13=(()=>{
  }
  function onDeath(){if(spectating)return;
   deadThisRound=true;spectating=true;aiming=false;zoomIdx=0;syncAim();directorClock=0;
-  if(vm)vm.visible=false;if(flashlight)flashlight.visible=false;
+  if(vm)vm.visible=false;if(flashlight)flashlight.visible=false;if(flashBeam)flashBeam.visible=false;
   document.body.classList.add('spectating');$('spectatorHud').classList.remove('hidden');$('spectatorTop').classList.remove('hidden');
   setSpecMode('first');pickBot(0);say('ELIMINATED · SPECTATOR MODE');
  }
@@ -294,7 +338,7 @@ const Phase13=(()=>{
   const standing=col?0.56:1.6;
   return standing-(crouching?(col?(Number.isInteger(col.crouchHead)?16*(col.T?.k||.02):.25):.63):0);
  }
- function updateSpectator(dt){if(!spectating)return;
+ function updateSpectator(dt){updateFlashlight();if(!spectating)return;
   if(!Spectator15E.alive(observed,playerTeam)){pickBot(1)}
   const b=observed;
   if(!b&&!['free','map'].includes(specMode))setSpecMode('free');
@@ -447,7 +491,7 @@ const Phase13=(()=>{
   for(const [id,event] of [['q','change'],['sn','change'],['volume','input']])$(id).addEventListener(event,persist);
 
   $('weaponHand').addEventListener('change',e=>setHand(e.target.value));
-  $('flashBtn').addEventListener('click',e=>{e.stopPropagation();toggleFlashlight()});
+  $('flashBtn').addEventListener('pointerdown',e=>{if(document.body.classList.contains('layout-edit'))return;e.preventDefault();e.stopPropagation();toggleFlashlight()});
   $('dropBtn').addEventListener('click',e=>{e.stopPropagation();Phase9.dropPlayerWeapon()});
   $('teamBtn').addEventListener('click',e=>{e.stopPropagation();openTeamMenu()});
   $('settingsGameBtn').addEventListener('click',e=>{e.stopPropagation();openSettings()});
@@ -540,7 +584,7 @@ const Phase13=(()=>{
   addEventListener('blur',resetSpecMovement);addEventListener('pagehide',resetSpecMovement);document.addEventListener('visibilitychange',()=>{if(document.hidden)resetSpecMovement()});
  }
  setup();
- return {moveSpeed,isSpectating,isFirstPerson:()=>spectating&&specMode==='first',visibleOverlay,applyHand,setHand,bindLight,toggleFlashlight,
+ return {moveSpeed,isSpectating,isFirstPerson:()=>spectating&&specMode==='first',visibleOverlay,applyHand,setHand,bindLight,toggleFlashlight,updateFlashlight,
   resetMatch,beforeRound,onDeath,getObserved:()=>observed,getViewmodel:()=>shouldRenderSpecWeapon()?spectatorView:null,updateSpectator,shouldRenderSpecWeapon,setSpecMode,toggleDirector,pickBot,checkRoundEnd,openSettings,closeSettings,
   openWeaponSelector,closeWeaponSelector,openTeamMenu,queueTeam,dropPlayerWeapon:()=>Phase9.dropPlayerWeapon(),bloodHit,wallHit,updateBlood,trimGraphics,clearBlood,
   getDebugState:()=>({spectating,observed:observed?.botId||null,specMode,autoDirector,queuedTeam,lightEnabled,hand,bulletDecals:bulletDecals.length,bloodDecals:bloodDecals.length,bloodBursts:bloodBursts.length})};

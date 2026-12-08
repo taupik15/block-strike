@@ -9,14 +9,14 @@ const Phase9=(()=>{
  let kitScan=0,weaponScan=0;
  const SIGHT_RADIUS=Grenade14D.TYPES.smoke.radius;
  const STORAGE='block-strike-tahap9-controls-v1';
- const controls=['fire','ads','jump','rel','swap','buybtn','grenadeBtn','grenadeTypeBtn','crouchBtn','walkBtn','pickupBtn','nvgBtn','radioBtn','scoreBtn','dropBtn','flashBtn','teamBtn','settingsGameBtn','chips'];
+ const controls=['fire','ads','jump','rel','swap','buybtn','grenadeBtn','grenadeTypeBtn','crouchBtn','walkBtn','pickupBtn','nvgBtn','radioBtn','scoreBtn','dropBtn','flashBtn','sprayBtn','teamBtn','settingsGameBtn','chips'];
  const icons={
-  fire:'<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2" fill="currentColor"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/>',
-  ads:'<path d="M3 6h18M3 12h13M3 18h8"/><circle cx="18" cy="17" r="3"/><path d="m20 19 2 2"/>',
+  fire:'<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2.2" fill="currentColor"/><path d="M12 1.5v4.5m0 12v4.5M1.5 12H6m12 0h4.5"/>',
+  ads:'<circle cx="12" cy="12" r="7.5"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/>',
   jump:'<circle cx="14" cy="4" r="2" fill="currentColor"/><path d="m7 10 4-3 4 3 4-1M11 7l-1 6 5 2-1 3m-4-5-4 3M6 21h13"/>',
   rel:'<path d="M20 11a8 8 0 1 0-2 7"/><path d="m20 4 0 7-7 0"/>',
   swap:'<path d="M4 7h16l-4-4m4 4-4 4M20 17H4l4-4m-4 4 4 4"/>',
-  buybtn:'<path d="M2 4h3l3 11h11l3-8H6"/><circle cx="9" cy="20" r="1"/><circle cx="18" cy="20" r="1"/>',
+  buybtn:'<path d="M3 5h3l2.6 10h10.4l2.4-7H7"/><circle cx="9.5" cy="19.5" r="1.3" fill="currentColor"/><circle cx="17.5" cy="19.5" r="1.3" fill="currentColor"/><path d="M13 7.5v5m-1.5-4h3"/>',
   grenadeBtn:'<rect x="7" y="7" width="10" height="14" rx="3"/><path d="M10 7V3h5l4 4M8 12h8m-8 4h8"/>',
   grenadeTypeBtn:'<circle cx="10" cy="10" r="5"/><circle cx="17" cy="16" r="4"/><path d="M7 3h6M18 10h3"/>',
   walkBtn:'<circle cx="15" cy="4" r="2"/><path d="m12 9 4 2-2 4 4 3M12 9 7 12l-4 4m8-4 1 6M3 20h17"/>',
@@ -27,6 +27,7 @@ const Phase9=(()=>{
   scoreBtn:'<path d="M4 19V10M10 19V6M16 19V12M21 19V3"/>',
   dropBtn:'<path d="M4 7h16M10 4h4M6 7l1 14h10l1-14M10 11v6M14 11v6"/>',
   flashBtn:'<path d="M8 3h8v6l-2 3v8H10v-8L8 9zM8 6h8M5 10 2 8m17 2 3-2"/>',
+  sprayBtn:'<rect x="7" y="9" width="8" height="12" rx="1.5"/><path d="M9 9V6h4v3M11 6V4h2M16 5l3-1.5M16.5 7.5l3.5 0M16 10l3 1.5"/>',
   teamBtn:'<path d="m4 7 4-4v3h11M20 17l-4 4v-3H5M4 17h10M20 7H10"/>',
   settingsGameBtn:'<circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M19 5l-2 2M7 17l-2 2"/>',
   pauseBtn:'<path d="M7 4v16M17 4v16"/>'
@@ -716,7 +717,13 @@ const Phase9=(()=>{
  }
  function resetMatch(){resetRound();nightVisionActive=false;silenced.usp=true;silenced.m4a1=true;famasBurst=glockBurst=false;WeaponModes15C.cancel();document.body.classList.remove('night-vision')}
  function releaseLayoutDrag(){const old=dragging;dragging=null;if(old){const btn=$(old.id);if(btn?.hasPointerCapture?.(old.pointer))try{btn.releasePointerCapture(old.pointer)}catch(_){}}}
- function cancelEdit(){releaseLayoutDrag();editor=false;document.body.classList.remove('layout-edit');$('controlEditor').classList.add('hidden')}
+ let editorReturnMenu=false,editorReturnSettings=false;
+ function cancelEdit(){
+  releaseLayoutDrag();editor=false;document.body.classList.remove('layout-edit');$('controlEditor').classList.add('hidden');
+  if(editorReturnMenu&&!(typeof running!=='undefined'&&running))$('menu')?.classList.remove('hidden');
+  if(editorReturnSettings)$('settingsScreen')?.classList.remove('hidden');
+  editorReturnMenu=false;editorReturnSettings=false;
+ }
  function saveControls(){try{localStorage.setItem(STORAGE,JSON.stringify(config))}catch(e){console.warn('Control layout not saved',e)}cancelEdit()}
  function clearStyle(btn){for(const v of ['left','top','right','bottom','transform','width','height','opacity','--chip-scale'])btn.style.removeProperty(v)}
  function normalizeLayout(raw){
@@ -734,23 +741,34 @@ const Phase9=(()=>{
     b.style.setProperty('width',p.size+'px','important');b.style.setProperty('height',p.size+'px','important');b.style.opacity=p.opacity}
   }
  }
+ const CLASSIC_LAYOUT={fire:[92,71],ads:[84,52],jump:[93,92],rel:[84,71],swap:[93,37],buybtn:[76,92],grenadeBtn:[76,71],grenadeTypeBtn:[76,51],crouchBtn:[84,92],walkBtn:[23,65],pickupBtn:[76,31],nvgBtn:[18,8],radioBtn:[84,25],scoreBtn:[84,10],dropBtn:[24,8],settingsGameBtn:[30,8],flashBtn:[36,8],sprayBtn:[42,8],teamBtn:[48,8],chips:[56,8]};
+ const SMALL_UTILITY_IDS=['nvgBtn','scoreBtn','radioBtn','dropBtn','flashBtn','sprayBtn','settingsGameBtn','teamBtn'];
  function ensureLayout(){
   const rect=document.documentElement.getBoundingClientRect();
   for(const id of controls){const b=$(id);if(!b||config[id])continue;const r=b.getBoundingClientRect();
-   config[id]={x:clamp(((r.left+r.width/2)/rect.width)*100,3,97),y:clamp(((r.top+r.height/2)/rect.height)*100,7,96),size:id==='chips'?52:Math.round(r.width)||52,opacity:.82}}
+   const fallback=CLASSIC_LAYOUT[id];
+   if((!r.width||!r.height||(r.left===0&&r.top===0))&&fallback){
+    config[id]={x:fallback[0],y:fallback[1],size:id==='fire'?64:(id==='chips'?52:(SMALL_UTILITY_IDS.includes(id)?40:48)),opacity:.82};
+    continue;
+   }
+   config[id]={x:clamp(((r.left+r.width/2)/Math.max(1,rect.width))*100,3,97),y:clamp(((r.top+r.height/2)/Math.max(1,rect.height))*100,7,96),size:id==='chips'?52:Math.round(r.width)||52,opacity:.82}}
  }
  function presets(type){
   const layouts={
-   classic:{fire:[92,71],ads:[84,52],jump:[93,92],rel:[84,71],swap:[93,37],buybtn:[76,92],grenadeBtn:[76,71],grenadeTypeBtn:[76,51],crouchBtn:[84,92],walkBtn:[23,65],pickupBtn:[76,31],nvgBtn:[18,8],radioBtn:[84,25],scoreBtn:[84,10],dropBtn:[24,8],flashBtn:[36,8],settingsGameBtn:[30,8],teamBtn:[43,8]},
-   two:{fire:[90,70],ads:[78,76],jump:[88,91],rel:[78,55],swap:[93,47],buybtn:[65,92],grenadeBtn:[63,68],grenadeTypeBtn:[62,51],crouchBtn:[77,91],walkBtn:[24,24],pickupBtn:[64,35],nvgBtn:[51,92],radioBtn:[92,27],scoreBtn:[84,27],dropBtn:[36,9],flashBtn:[55,9],settingsGameBtn:[45,9],teamBtn:[7,91]},
-   three:{fire:[88,24],ads:[77,69],jump:[89,90],rel:[90,69],swap:[91,47],buybtn:[70,91],grenadeBtn:[65,73],grenadeTypeBtn:[65,54],crouchBtn:[77,90],walkBtn:[20,68],pickupBtn:[64,33],nvgBtn:[53,91],radioBtn:[83,26],scoreBtn:[76,26],dropBtn:[36,9],flashBtn:[55,9],settingsGameBtn:[45,9],teamBtn:[7,91]},
-   four:{fire:[13,24],ads:[77,65],jump:[90,85],rel:[90,66],swap:[90,47],buybtn:[68,92],grenadeBtn:[63,72],grenadeTypeBtn:[63,52],crouchBtn:[77,88],walkBtn:[18,55],pickupBtn:[64,33],nvgBtn:[53,91],radioBtn:[83,26],scoreBtn:[76,26],dropBtn:[36,9],flashBtn:[55,9],settingsGameBtn:[45,9],teamBtn:[7,91]}
+   classic:CLASSIC_LAYOUT,
+   two:{fire:[90,70],ads:[78,76],jump:[88,91],rel:[78,55],swap:[93,47],buybtn:[65,92],grenadeBtn:[63,68],grenadeTypeBtn:[62,51],crouchBtn:[77,91],walkBtn:[24,24],pickupBtn:[64,35],nvgBtn:[51,92],radioBtn:[92,27],scoreBtn:[84,27],dropBtn:[36,9],settingsGameBtn:[45,9],flashBtn:[54,9],sprayBtn:[63,9],teamBtn:[7,91]},
+   three:{fire:[88,24],ads:[77,69],jump:[89,90],rel:[90,69],swap:[91,47],buybtn:[70,91],grenadeBtn:[65,73],grenadeTypeBtn:[65,54],crouchBtn:[77,90],walkBtn:[20,68],pickupBtn:[64,33],nvgBtn:[53,91],radioBtn:[83,26],scoreBtn:[76,26],dropBtn:[36,9],settingsGameBtn:[45,9],flashBtn:[54,9],sprayBtn:[63,9],teamBtn:[7,91]},
+   four:{fire:[13,24],ads:[77,65],jump:[90,85],rel:[90,66],swap:[90,47],buybtn:[68,92],grenadeBtn:[63,72],grenadeTypeBtn:[63,52],crouchBtn:[77,88],walkBtn:[18,55],pickupBtn:[64,33],nvgBtn:[53,91],radioBtn:[83,26],scoreBtn:[76,26],dropBtn:[36,9],settingsGameBtn:[45,9],flashBtn:[54,9],sprayBtn:[63,9],teamBtn:[7,91]}
   };
   const current=layouts[type];if(!current)return;
-  for(const id of controls){if(!current[id])continue;config[id]={x:current[id][0],y:current[id][1],size:id==='fire'?64:(!['nvgBtn','scoreBtn','radioBtn','dropBtn','flashBtn','settingsGameBtn','teamBtn'].includes(id)?48:40),opacity:.7}}
+  for(const id of controls){if(!current[id])continue;config[id]={x:current[id][0],y:current[id][1],size:id==='fire'?64:(!SMALL_UTILITY_IDS.includes(id)?48:40),opacity:.82}}
   applyControls();
  }
  function openEditor(){
+  editorReturnMenu=!(typeof running!=='undefined'&&running)&&!$('menu')?.classList.contains('hidden');
+  editorReturnSettings=!$('settingsScreen')?.classList.contains('hidden');
+  $('settingsScreen')?.classList.add('hidden');
+  $('menu')?.classList.add('hidden');
   editor=true;document.body.classList.add('layout-edit');$('controlEditor').classList.remove('hidden');
   ensureLayout();selectControl(selectedControl);applyControls();
  }
@@ -763,7 +781,7 @@ const Phase9=(()=>{
   $('controlLayoutBtn').addEventListener('click',openEditor);
   $('layoutSave').addEventListener('click',saveControls);
   $('layoutCancel').addEventListener('click',()=>{try{config=JSON.parse(localStorage.getItem(STORAGE)||'{}')}catch(e){config={}}applyControls();cancelEdit()});
-  $('layoutReset').addEventListener('click',()=>{config={};applyControls();ensureLayout();selectControl(selectedControl)});
+  $('layoutReset').addEventListener('click',()=>{config={};applyControls();ensureLayout();applyControls();selectControl(selectedControl)});
   document.querySelectorAll('[data-preset]').forEach(b=>b.addEventListener('click',()=>{presets(b.dataset.preset);selectControl(selectedControl)}));
   $('layoutSize').addEventListener('input',e=>{ensureLayout();config[selectedControl].size=+e.target.value;applyControls()});
   $('layoutOpacity').addEventListener('input',e=>{ensureLayout();config[selectedControl].opacity=+e.target.value;applyControls()});
@@ -782,7 +800,7 @@ const Phase9=(()=>{
   }
  }
  function setupIcons(){
-  const names={fire:'Tembak',ads:'Bidik / fungsi senjata',jump:'Lompat',rel:'Reload',swap:'Ganti senjata',buybtn:'Beli',grenadeBtn:'Lempar grenade',grenadeTypeBtn:'Pilih grenade',crouchBtn:'Jongkok',walkBtn:'Walk',pickupBtn:'Ambil senjata',nvgBtn:'Night vision',radioBtn:'Perintah radio',scoreBtn:'Scoreboard',dropBtn:'Drop weapon',flashBtn:'Flashlight',teamBtn:'Change team',settingsGameBtn:'Settings'};
+  const names={fire:'Tembak',ads:'Bidik / fungsi senjata',jump:'Lompat',rel:'Reload',swap:'Ganti senjata',buybtn:'Beli',grenadeBtn:'Lempar grenade',grenadeTypeBtn:'Pilih grenade',crouchBtn:'Jongkok',walkBtn:'Walk',pickupBtn:'Ambil senjata',nvgBtn:'Night vision',radioBtn:'Perintah radio',scoreBtn:'Scoreboard',dropBtn:'Drop weapon',flashBtn:'Flashlight',sprayBtn:'Spray logo',teamBtn:'Change team',settingsGameBtn:'Settings'};
   for(const id of controls){const b=$(id);if(!b||id==='chips')continue;b.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+icons[id]+'</svg>';
    b.setAttribute('role','button');b.setAttribute('tabindex','0');b.setAttribute('aria-label',names[id]);b.title=names[id];
   }
