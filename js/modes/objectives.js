@@ -174,7 +174,7 @@ const ObjectiveMode=(()=>{
   if(!active())return;
   if(mode==='hostage'){
    for(const h of hostages){
-    h.following=null;h.assignedTo=null;h.lockedOut=null;h.rescued=false;h.dead=false;h.hp=100;h.walkPhase=0;
+    h.following=null;h.assignedTo=null;h.lockedOut=null;h.rescued=false;h.dead=false;h.touchedBonus=false;h.hp=100;h.walkPhase=0;
     h.mesh.visible=true;h.mesh.position.copy(h.spawnPos||V(...h.position));h.mesh.rotation.set(0,yawOf(h.angles),0);
     const visual=h.mesh.userData.visual;
     if(visual){visual.rotation.set(0,0,0);visual.position.y=visual.userData.baseY||0;}
@@ -184,6 +184,7 @@ const ObjectiveMode=(()=>{
   P.isVIP=false;for(const b of bots){
    b.isVIP=false;b.hostageGuardPatrol=null;b.hostageAttackPatrol=null;
    b.hostageGuardPatrolIndex=0;b.hostageAttackPatrolIndex=0;
+   b.laneBias=(((b.teamIndex||0)+round)%3)-1;
   }
   if(mode==='vip'){
    const start=data.objectives?.vipStart?.position;
@@ -205,8 +206,10 @@ const ObjectiveMode=(()=>{
   if(!active()||mode!=='hostage'||playerTeam!=='CT'||P.hp<=0||roundWait>0||typeof freezeLeft!=='undefined'&&freezeLeft>0)return false;
   const h=nearestHostage(human);if(!h)return false;
   h.following=human;h.assignedTo=null;
+  let bonus='';
+  if(!h.touchedBonus){h.touchedBonus=true;money=Math.min(16000,money+150);bonus=' (+$150)';if(typeof hud==='function')hud();}
   const count=followingList(human).length;
-  say(`HOSTAGE FOLLOWING (${count}/${MAX_HOSTAGES_PER_CT})`);return true;
+  say(`HOSTAGE FOLLOWING (${count}/${MAX_HOSTAGES_PER_CT})${bonus}`);return true;
  }
  function damageHostage(h,dmg,pt=null,byPlayer=true,attacker=null,weaponId='bullet'){
   if(!active()||mode!=='hostage'||!h||h.dead||h.rescued)return false;
@@ -237,6 +240,10 @@ const ObjectiveMode=(()=>{
   if(!active()||mode!=='hostage')return [];
   return hostages.filter(h=>!h.dead&&!h.rescued&&h.hitbox).map(h=>h.hitbox);
  }
+ function radar(){
+  if(!active()||mode!=='hostage'||playerTeam!=='CT')return [];
+  return hostages.filter(h=>!h.dead&&!h.rescued).map(h=>[h.mesh.position,h.following?'H*':'H']);
+ }
  function followHostage(h,actor,slotIdx,dt){
   if(!h.following||!alive(h.following)||h.dead)return;
   const a=h.following,p=pos(a),angle=a===human?P.yaw:(a.g.rotation.y||0);
@@ -248,12 +255,23 @@ const ObjectiveMode=(()=>{
   if(dist>.18){
    const maxStep=Math.min(dist,Math.max(2.6,dist*2.8)*Math.min(dt,.05));
    const ox=h.mesh.position.x,oz=h.mesh.position.z;
-   h.mesh.position.x+=dx/dist*maxStep;
-   h.mesh.position.z+=dz/dist*maxStep;
+   const stepX=dx/dist*maxStep,stepZ=dz/dist*maxStep;
+   if(data?.col&&typeof BSP!=='undefined'&&BSP.stepSlide){
+    const k=data.col.T.k||.02,footOff=36*k;
+    const fromH=BSP.toHammer(data.col.T,[ox,h.mesh.position.y+footOff,oz]);
+    const toH=BSP.toHammer(data.col.T,[ox+stepX,h.mesh.position.y+footOff,oz+stepZ]);
+    const slid=BSP.stepSlide(data.col,fromH,[toH[0]-fromH[0],toH[1]-fromH[1],0]);
+    const nextG=BSP.toGame(data.col.T,slid);
+    h.mesh.position.x=nextG[0];h.mesh.position.z=nextG[2];
+   }else{
+    h.mesh.position.x+=stepX;h.mesh.position.z+=stepZ;
+   }
    speed=Math.hypot(h.mesh.position.x-ox,h.mesh.position.z-oz)/Math.max(dt,.001);
-   const moveYaw=Math.atan2(h.mesh.position.x-ox,h.mesh.position.z-oz);
-   const deltaYaw=Math.atan2(Math.sin(moveYaw-h.mesh.rotation.y),Math.cos(moveYaw-h.mesh.rotation.y));
-   h.mesh.rotation.y+=deltaYaw*Math.min(1,dt*10);
+   if(speed>.05){
+    const moveYaw=Math.atan2(h.mesh.position.x-ox,h.mesh.position.z-oz);
+    const deltaYaw=Math.atan2(Math.sin(moveYaw-h.mesh.rotation.y),Math.cos(moveYaw-h.mesh.rotation.y));
+    h.mesh.rotation.y+=deltaYaw*Math.min(1,dt*10);
+   }
   }
   const targetY=groundY(V(h.mesh.position.x,p.y,h.mesh.position.z));
   h.mesh.position.y+=(targetY-h.mesh.position.y)*Math.min(1,dt*16);
@@ -261,8 +279,11 @@ const ObjectiveMode=(()=>{
   const zones=data.objectives?.hostageRescueZones||[];
   const probePos=V(h.mesh.position.x,h.mesh.position.y+(data.col?36*(data.col.T.k||.02):0),h.mesh.position.z);
   if(inside(zones,probePos)){
+   const rescuer=h.following;
    h.rescued=true;h.following=null;h.assignedTo=null;h.mesh.visible=false;
    if(h.hitbox)h.hitbox.userData.hostage=null;
+   if(rescuer===human){money=Math.min(16000,money+1000);say('HOSTAGE RESCUED! +$1000');if(typeof hud==='function')hud();}
+   else if(playerTeam==='CT'){say('HOSTAGE RESCUED BY TEAM');}
   }
  }
  function actorInZones(actor,zones){return alive(actor)&&inside(zones,pos(actor));}
@@ -333,8 +354,7 @@ const ObjectiveMode=(()=>{
      const pick=available[0];pick.assignedTo=bot;pick.assignedAt=tnow;
      return {pos:hostageGoalPos(pick),radius:.9,force:true,urgent:true,mode:'hostage-collect'};
     }
-    // Unassigned CTs NEVER camp at CT spawn (rescue zone) while hostages still need rescue!
-    // Push toward a free hostage to clear/collect, or escort a teammate carrying hostages.
+    // Unassigned CTs push toward hostages or escort teammates carrying hostages.
     if(free.length){
      const pick=free[(bot.teamIndex||0)%free.length];
      return {pos:hostageGoalPos(pick),radius:1.6,force:true,mode:'hostage-collect'};
@@ -344,26 +364,29 @@ const ObjectiveMode=(()=>{
     const zone=zoneGoal(data.objectives?.hostageRescueZones||[],bot);
     if(zone)return {pos:zone,radius:1.4,mode:'hostage-support'};
    }
-   // T defends hostages & approach routes first; only a minority flanks after RUSH_AFTER_SECONDS.
+   // CS 1.6 YaPB-style T split: ~20% guard hostages, ~40% contest mid-map/chokes, ~40% flank/roam.
    if(bot.team==='T'&&live.length){
     if(bot.visibleEnemy)return null; // combat AI handles visible enemies
     const idx=bot.teamIndex||0;
-    if(bot.lastSeen?.pos&&performance.now()/1000-bot.lastSeen.t<3.5)
+    if(bot.lastSeen?.pos&&performance.now()/1000-bot.lastSeen.t<4.0)
      return {pos:bot.lastSeen.pos,radius:1.8,force:true,mode:'hunt-last-seen'};
-    if(idx%2===0){
-     const h=live[Math.floor(idx/2)%live.length];
-     return patrolOrder(bot,'hostageGuardPatrol',hostageGoalPos(h),'T',2.2,6.2,'defend');
-    }
-    const elapsed=(window.PhaseMenu15?.rules.roundSeconds??120)-roundTime;
-    if(elapsed<RUSH_AFTER_SECONDS||idx%4===1){
-     const h=live[idx%live.length];
-     return patrolOrder(bot,'hostageAttackPatrol',hostageGoalPos(h),'T',4.5,11.5,'defend');
+    const role=idx%5;
+    if(role===0){
+     const h=live[Math.floor(idx/5)%live.length];
+     return patrolOrder(bot,'hostageGuardPatrol',hostageGoalPos(h),'T',2.0,5.5,'defend');
     }
     const ctSpawns=data.col?.spawnTeams?.CT||[];
+    if((role===1||role===2)&&ctSpawns.length){
+     const hPos=hostageGoalPos(live[idx%live.length]);
+     const ctPos=V(...BSP.toGame(data.col.T,ctSpawns[idx%ctSpawns.length]));
+     // Mid-map choke point between hostages and CT spawn, offset laterally by bot lane.
+     const mid=hPos.clone().lerp(ctPos,.48);
+     return patrolOrder(bot,'hostageAttackPatrol',mid,'T',3.5,10.5,'advance');
+    }
     if(ctSpawns.length){
-     const spawn=ctSpawns[(idx+Math.floor(idx/4))%ctSpawns.length];
+     const spawn=ctSpawns[(idx+Math.floor(idx/3))%ctSpawns.length];
      const anchor=V(...BSP.toGame(data.col.T,spawn));
-     return patrolOrder(bot,'hostageAttackPatrol',anchor,'T',2.8,8,'advance');
+     return patrolOrder(bot,'hostageAttackPatrol',anchor,'T',3.0,9.5,'advance');
     }
     const zones=data.objectives?.hostageRescueZones||[];
     const intercept=zoneGoal(zones,bot);
@@ -391,7 +414,7 @@ const ObjectiveMode=(()=>{
   else $('modeStatus').textContent='ESCAPE · CT REACH THE ESCAPE ZONE';
  }
  function state(){return {mode,active:active(),hostages:hostages.map(h=>({rescued:h.rescued,dead:!!h.dead,hp:h.hp,following:h.following===human?'player':h.following?.botId||null})),vip:vip?{actor:vip.actor===human?'player':vip.actor?.botId||null,escaped:vip.escaped,dead:vip.dead}:null,roundEnded};}
- return {active,prepare,roundStart,update,useNearby,canUseNearby,damageHostage,hitboxes,botGoal,hud,checkTimeout,state,isVIP:a=>!!vip&&vip.actor===a};
+ return {active,prepare,roundStart,update,useNearby,canUseNearby,damageHostage,hitboxes,radar,botGoal,hud,checkTimeout,state,isVIP:a=>!!vip&&vip.actor===a};
 })();
 
 window.ObjectiveMode=ObjectiveMode;
