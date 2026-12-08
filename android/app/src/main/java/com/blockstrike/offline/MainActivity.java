@@ -48,6 +48,11 @@ public final class MainActivity extends Activity {
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
             getWindow().setAttributes(layout);
         }
+        if (Build.VERSION.SDK_INT >= 33) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+                    this::handleBackNavigation);
+        }
         immersive();
 
         webView = new WebView(this);
@@ -207,17 +212,27 @@ public final class MainActivity extends Activity {
         }
         super.onDestroy();
     }
-    @Override public void onBackPressed() {
-        if (webView != null && webView.canGoBack()) webView.goBack();
-        else super.onBackPressed();
+    private void handleBackNavigation() {
+        if (webView == null) {
+            finish();
+            return;
+        }
+        webView.evaluateJavascript("typeof window.__bsHandleNativeBack==='function'&&window.__bsHandleNativeBack()", result -> {
+            if ("true".equals(result)) return;
+            if (webView != null && webView.canGoBack()) webView.goBack();
+            else finish();
+        });
+    }
+    @Override @SuppressWarnings("deprecation") public void onBackPressed() {
+        handleBackNavigation();
     }
 
     /** Intercepts a dedicated HTTPS origin, retaining IndexedDB, fetch and WebGL behavior. */
     private final class GameAssets {
         WebResourceResponse respond(Uri uri, String method) {
             if (!"https".equalsIgnoreCase(uri.getScheme()) ||
-                    !HOST.equalsIgnoreCase(uri.getHost())) return null;
-            if (!"GET".equalsIgnoreCase(method)) return null;
+                    !HOST.equalsIgnoreCase(uri.getHost())) return forbidden();
+            if (!"GET".equalsIgnoreCase(method)) return forbidden();
             String path = uri.getPath();
             if (path == null || path.equals("/")) path = "/index.html";
             path = path.startsWith("/") ? path.substring(1) : path;
@@ -236,6 +251,10 @@ public final class MainActivity extends Activity {
                 return notFound();
             }
         }
+        WebResourceResponse forbidden() {
+            return new WebResourceResponse("text/plain", "UTF-8", 403, "Forbidden",
+                    new HashMap<>(), new java.io.ByteArrayInputStream("Offline mode".getBytes()));
+        }
         WebResourceResponse notFound() {
             return new WebResourceResponse("text/plain", "UTF-8", 404, "Not Found",
                     new HashMap<>(), new java.io.ByteArrayInputStream("Not found".getBytes()));
@@ -247,7 +266,8 @@ public final class MainActivity extends Activity {
         String mimeOf(String name) {
             String s = name.toLowerCase(java.util.Locale.ROOT);
             if (s.endsWith(".html")) return "text/html";
-            if (s.endsWith(".js")) return "application/javascript";
+            if (s.endsWith(".js") || s.endsWith(".mjs")) return "application/javascript";
+            if (s.endsWith(".wasm")) return "application/wasm";
             if (s.endsWith(".css")) return "text/css";
             if (s.endsWith(".json") || s.endsWith(".webmanifest")) return "application/json";
             if (s.endsWith(".svg")) return "image/svg+xml";
@@ -255,6 +275,7 @@ public final class MainActivity extends Activity {
             if (s.endsWith(".jpg") || s.endsWith(".jpeg")) return "image/jpeg";
             if (s.endsWith(".webp")) return "image/webp";
             if (s.endsWith(".gif")) return "image/gif";
+            if (s.endsWith(".ico")) return "image/x-icon";
             if (s.endsWith(".wav")) return "audio/wav";
             if (s.endsWith(".ogg")) return "audio/ogg";
             if (s.endsWith(".mp3")) return "audio/mpeg";
