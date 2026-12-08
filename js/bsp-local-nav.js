@@ -518,7 +518,11 @@ const LocalBSPNav=(()=>{
   // Recompute on the next call, including after any dynamic door change.
   const col=graph.col,ch=crouchHull(col),usingCrouch=!!ch&&hull.head===col.crouchHead&&hull!==col;
   const a={h:p,crouch:usingCrouch,ladder:!!ladderPoint(col,p),water:waterPoint(col,p)};
-  return candidates.find(({n})=>edgeWalk(col,a,n,450)||ladderLink(col,a,n)||waterLink(col,a,n)||waterExitLink(col,a,n))?.n||null;
+  const direct=candidates.find(({n})=>edgeWalk(col,a,n,450)||ladderLink(col,a,n)||waterLink(col,a,n)||waterExitLink(col,a,n))?.n;
+  if(direct)return direct;
+  const walked=candidates.slice(0,12).find(({n})=>authoredWalkLink(col,a,n))?.n;
+  if(walked)return walked;
+  return candidates.slice(0,8).find(({n})=>Math.abs(n.h[2]-p[2])<=64&&!BSP.traceAll(hull,p,n.h).hit)?.n||null;
  }
  function teamAllows(node,team){
   if(!node||node.valid===false)return false;

@@ -27,6 +27,7 @@ const YaPBWaypoints=(()=>{
   const [magic,version,options,count,compressed,raw]=Array.from({length:6},(_,i)=>d.getUint32(i*4,true));
   if(![0x59415042,0x544f4255].includes(magic)||![1,2].includes(version)||!count||count>4096||raw!==count*220||!compressed||24+compressed>d.byteLength)throw Error('Unsupported GRAPH header');
   const tail=24+compressed,decoder=new TextDecoder();let author='',modified='',mapSize=0;
+  let sizeMismatch=false;
   if(options&64){
    const length=d.byteLength-tail;
    const str=p=>decoder.decode(new Uint8Array(buffer,p,32)).split('\0')[0];
@@ -36,12 +37,12 @@ const YaPBWaypoints=(()=>{
    const sized=(length===36||length===68);
    if(!legacy&&!sized)throw Error('Unsupported or truncated GRAPH author record');
    author=str(tail);
-   if(sized){mapSize=d.getInt32(tail+32,true);if(mapSize<0||mapSize>0&&mapSize!==bspSize)throw Error('GRAPH BSP size mismatch');if(length===68)modified=str(tail+36)}
+   if(sized){mapSize=d.getInt32(tail+32,true);if(mapSize<0)throw Error('Invalid GRAPH BSP size');if(mapSize>0&&bspSize>0&&mapSize!==bspSize)sizeMismatch=true;if(length===68)modified=str(tail+36)}
    else if(length===64)modified=str(tail+32);
   }
   const bytes=ulz(new Uint8Array(buffer,24,compressed),raw),v=new DataView(bytes.buffer);
   const nodes=Array.from({length:count},(_,id)=>{const p=id*220;if(v.getInt32(p,true)!==id)throw Error('GRAPH index mismatch');const h=[8,12,16].map(x=>v.getFloat32(p+x,true));if(!h.every(x=>Number.isFinite(x)&&Math.abs(x)<32768))throw Error('GRAPH invalid coordinate');const flags=v.getInt32(p+4,true),edges=[],jumps=new Set(),links=[];for(let k=0;k<8;k++){const q=p+56+k*20,idx=v.getInt16(q+18,true),f=v.getUint16(q+16,true);if(idx>=0&&idx<count&&idx!==id&&!(f&~1)){edges.push(idx);if(f&1)jumps.add(idx);const velocity=[0,4,8].map(o=>v.getFloat32(q+o,true)),distance=v.getInt32(q+12,true);links.push({to:idx,flags:f,distance:distance>=0?distance:null,velocity:velocity.every(Number.isFinite)?velocity:null})}}const camp=!!(flags&128),campLooks=camp?[20,32].map(o=>[v.getFloat32(p+o,true),v.getFloat32(p+o+4,true)]).filter(a=>a.every(x=>Number.isFinite(x)&&Math.abs(x)<=360)):[];const radius=v.getFloat32(p+44,true),light=v.getFloat32(p+48,true),display=v.getFloat32(p+52,true);return {id,h,flags,valid:flags!==-1,radius:Number.isFinite(radius)&&radius>=0?radius:null,light:Number.isFinite(light)?light:null,display:Number.isFinite(display)?display:null,links,edges:[...new Set(edges)],jumps,narrow:!!(flags&1024),sniper:!!(flags&(1<<28)),crouch:!!(flags&4),ladder:!!(flags&32),camp,campLooks}});
-  return {nodes,author,modified,mapSize,version};
+  return {nodes,author,modified,mapSize,version,sizeMismatch};
  }
  async function download(name){
   // Opt-in remote only. Prefer bundled() or an imported .graph for production.

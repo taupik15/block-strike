@@ -1370,7 +1370,7 @@ function knifeTrace(stab){
  const meshes=targets(false),blocked=(a,b)=>!!(col?.pointClip&&BSP.pointLineBlocked(col,a,b));
  ray.set(origin,dir);ray.far=reach;
  const direct=ray.intersectObjects(meshes)[0];
- if(direct)return direct.object.userData.bot&&blocked(origin,direct.point)?null:direct;
+ if(direct)return (direct.object.userData.bot||direct.object.userData.hostage)&&blocked(origin,direct.point)?null:direct;
  // Conservative sampled melee hull, only when the central trace misses.
  // Both the offset origin and the contact must be reachable from the eye.
  const right=V(-dir.z,0,dir.x).normalize(),up=right.clone().cross(dir).normalize();let best=null;
@@ -1378,10 +1378,10 @@ function knifeTrace(stab){
   const start=origin.clone().addScaledVector(right,x*8*scale).addScaledVector(up,y*8*scale);
   if(blocked(origin,start))continue;
   ray.set(start,dir);ray.far=reach;const hit=ray.intersectObjects(meshes)[0];
-  if(!hit?.object.userData.bot||hit.point.distanceTo(origin)>reach||blocked(start,hit.point)||blocked(origin,hit.point))continue;
+  if(!(hit?.object.userData.bot||hit?.object.userData.hostage)||hit.point.distanceTo(origin)>reach||blocked(start,hit.point)||blocked(origin,hit.point))continue;
   // A visible world brush along the actual eye-to-contact segment also blocks.
   const toward=hit.point.clone().sub(origin);ray.set(origin,toward.clone().normalize());ray.far=toward.length();
-  const blocker=ray.intersectObjects(meshes)[0];if(blocker&&blocker.object!==hit.object&&blocker.object.userData.bot!==hit.object.userData.bot)continue;
+  const blocker=ray.intersectObjects(meshes)[0];if(blocker&&blocker.object!==hit.object&&(blocker.object.userData.bot!==hit.object.userData.bot||blocker.object.userData.hostage!==hit.object.userData.hostage))continue;
   if(!best||hit.point.distanceToSquared(origin)<best.point.distanceToSquared(origin))best=hit;
  }
  return best;
@@ -1390,7 +1390,12 @@ function updateKnife(dt){
  const a=pendingKnife;if(!a)return;
  if(a.round!==round||cur()!=='knife'||P.hp<=0||roundWait>0||BombMode.locked()||Phase13.isSpectating()){pendingKnife=null;return}
  a.left-=dt;if(a.left>1e-8)return;pendingKnife=null;
- const h=knifeTrace(a.stab),bot=h?.object.userData.bot;
+ const h=knifeTrace(a.stab),bot=h?.object.userData.bot,hostage=h?.object.userData.hostage;
+ if(hostage){
+  playOriginalSound(a.stab?'knife_stab.wav':`knife_hit${1+Math.floor(rnd()*4)}.wav`,.38,.12,3000,1);
+  ObjectiveMode.damageHostage?.(hostage,a.stab?65:25,h.point,true,null,'knife');
+  return;
+ }
  if(bot){
   playOriginalSound(a.stab?'knife_stab.wav':`knife_hit${1+Math.floor(rnd()*4)}.wav`,.38,.12,3000,1);
   {const direction=cam.getWorldDirection(V());damageBot(bot,Combat12.baseDamage('knife',{knifeStab:a.stab,backstab:Combat12.knifeBackstab(direction.x,direction.z,bot.g.rotation.y),firstSlash:a.firstSlash}),'chest',h.point,true,null,'knife',0,'melee')}
@@ -1436,7 +1441,7 @@ function shoot(knifeAction='slash',burstContinuation=false){
  const dir=spreadRay();P.recoil=Combat12.fireRecoil(P.recoil,k,{moving:speed>1*scale,crouch:Phase9.crouching,air:!P.on,random:rnd()});
  const maxRange=Combat12.shotRange(k,w.slot,scale);
  ray.set(cam.position,dir);ray.far=maxRange;
- const allTargets=targets(),initialAvailable=allTargets.filter(o=>(o.userData?.bot||o.visible!==false)&&!o.userData?.breakable?.entry?.destroyed);
+ const allTargets=targets(),initialAvailable=allTargets.filter(o=>(o.userData?.bot||o.userData?.hostage||o.visible!==false)&&!o.userData?.breakable?.entry?.destroyed);
  const h=ray.intersectObjects(initialAvailable)[0],end=h?h.point:cam.position.clone().addScaledVector(dir,Math.min(80,maxRange));
  Phase10.muzzlePlayer(k,display);
  tracer(cam.position.clone().add(cam.getWorldDirection(V()).multiplyScalar(.6)),end,0xfff0a0);
@@ -1456,12 +1461,19 @@ function shoot(knifeAction='slash',burstContinuation=false){
    let impact;
    if(iteration===0&&firstHit!==undefined){impact=firstHit;}
    else{
-    const available=allTargets.filter(o=>(o.userData?.bot||o.visible!==false)&&!o.userData?.breakable?.entry?.destroyed&&!alreadyHit.has(o.userData?.bot));
+    const available=allTargets.filter(o=>(o.userData?.bot||o.userData?.hostage||o.visible!==false)&&!o.userData?.breakable?.entry?.destroyed&&!alreadyHit.has(o.userData?.bot||o.userData?.hostage));
     ray.set(point,shotDir);ray.far=remaining;
     impact=ray.intersectObjects(available)[0];
    }
    if(!impact)break;
    const travelled=cam.position.distanceTo(impact.point);
+   if(impact.object.userData.hostage){
+    if(col?.pointClip&&BSP.pointLineBlocked(col,point,impact.point.clone().addScaledVector(shotDir,-Math.min(scale*.25,impact.distance*.5))))break;
+    const hostage=impact.object.userData.hostage;
+    ObjectiveMode.damageHostage?.(hostage,Combat12.rangeDamage(k,damage*power,travelled,{silenced,scale}),impact.point,true,null,k);
+    alreadyHit.add(hostage);
+    break;
+   }
    if(impact.object.userData.bot){
     if(col?.pointClip&&BSP.pointLineBlocked(col,point,impact.point.clone().addScaledVector(shotDir,-Math.min(scale*.25,impact.distance*.5))))break;
     const victim=impact.object.userData.bot;
@@ -1503,7 +1515,10 @@ function shoot(knifeAction='slash',burstContinuation=false){
   const shotDir=n===0?dir:spreadRay();
   ray.set(cam.position,shotDir);ray.far=maxRange;
   const hit=n===0?h:ray.intersectObjects(allTargets)[0];
-  if(hit){if(hit.object.userData.bot){const col=window.bspCol;if(col?.pointClip&&BSP.pointLineBlocked(col,cam.position,hit.point))continue;
+  if(hit){if(hit.object.userData.hostage){const col=window.bspCol;if(col?.pointClip&&BSP.pointLineBlocked(col,cam.position,hit.point))continue;
+   const raw=Combat12.rangeDamage(k,Combat12.baseDamage(k,{silenced,burst:k==='famas'&&burstMode}),hit.distance,{silenced,scale});
+   ObjectiveMode.damageHostage?.(hit.object.userData.hostage,raw,hit.point,true,null,k);continue;}
+   if(hit.object.userData.bot){const col=window.bspCol;if(col?.pointClip&&BSP.pointLineBlocked(col,cam.position,hit.point))continue;
    const victim=hit.object.userData.bot,raw=Combat12.baseDamage(k,{silenced,burst:k==='famas'&&burstMode});
    if(hit.object.userData.part==='shield'){playOriginalSound('ric_metal-1.wav',.17);continue;}
    if(pellets>1){if(!volley.has(victim))volley.set(victim,[]);volley.get(victim).push({raw,part:hit.object.userData.part,point:hit.point,distance:hit.distance});}
@@ -1536,7 +1551,7 @@ function shoot(knifeAction='slash',burstContinuation=false){
  if(st.mag<=0&&!WeaponModes15C.active())scheduleAutoReload(k);
  hud();return true;
 }
-const targets=(includeShield=true)=>{const a=obsM.slice();bots.forEach(b=>{if(!b.dead){if(b.nativeHitboxes){flushCharacterPose(b);syncFallbackPose(b);b.g.updateMatrixWorld(true);}a.push(...b.parts);if(includeShield&&b.shieldRaised&&b.shieldPart)a.push(b.shieldPart)}});return a};
+const targets=(includeShield=true)=>{const a=obsM.slice();bots.forEach(b=>{if(!b.dead){if(b.nativeHitboxes){flushCharacterPose(b);syncFallbackPose(b);b.g.updateMatrixWorld(true);}a.push(...b.parts);if(includeShield&&b.shieldRaised&&b.shieldPart)a.push(b.shieldPart)}});const hb=typeof ObjectiveMode!=='undefined'&&ObjectiveMode.hitboxes?.();if(hb?.length)a.push(...hb);return a};
 function damageBot(b,d,part,pt,byPlayer=true,attacker=null,weaponId='',distance=0,kind='bullet',pelletHits=null,shotOrigin=null){
  if(!b||b.dead)return;
  const team=byPlayer?playerTeam:attacker?.team, friendly=team===b.team&&attacker!==b;
