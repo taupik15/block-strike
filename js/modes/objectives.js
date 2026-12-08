@@ -10,7 +10,7 @@ const ObjectiveMode=(()=>{
  const active=()=>['hostage','vip','escape'].includes(mode);
  const hammer=p=>BSP.toHammer(data.col.T,p.toArray());
  const inside=(zones,p)=>!!data&&zones.some(z=>LocalBSP.inSite(z,hammer(p)));
- const center=z=>BSP.toGame(data.col.T,z.mins.map((n,i)=>(n+z.maxs[i])*.5+z.origin[i]));
+ const center=z=>V(...BSP.toGame(data.col.T,z.mins.map((n,i)=>(n+z.maxs[i])*.5+z.origin[i])));
  const zoneGoal=(zones,actor=null)=>{if(!zones.length)return null;const zone=actor?zones.slice().sort((a,b)=>pos(actor).distanceToSquared(center(a))-pos(actor).distanceToSquared(center(b)))[0]:zones[0];const mid=center(zone),nodes=data.graph?.nodes?.filter(n=>n.edges?.length&&LocalBSP.inSite(zone,n.h))||[];if(nodes.length){nodes.sort((a,b)=>V(...a.pos).distanceToSquared(mid)-V(...b.pos).distanceToSquared(mid));const slot=nodes[(actor?.teamIndex||0)%Math.min(6,nodes.length)];return V(...slot.pos)}return mid};
  // Choose only collision-validated, team-usable GRAPH nodes for local patrols.
  function patrolNodes(team,anchor,minRange,maxRange){
@@ -251,8 +251,7 @@ const ObjectiveMode=(()=>{
   return finish('T',mode==='hostage'?'HOSTAGE TIME EXPIRED':mode==='vip'?'VIP TIME EXPIRED':'ESCAPE TIME EXPIRED');
  }
  function hud(){
-  if(!$('modeStatus'))return;
-  if(!active()){$('modeStatus').textContent='';return;}
+  if(!$('modeStatus')||!active())return;
   if(mode==='hostage'){
    const rescued=hostages.filter(h=>h.rescued).length,total=hostages.length;
    $('modeStatus').textContent=`HOSTAGES RESCUED ${rescued}/${total} · ${playerTeam==='CT'?'E / TAKE HOSTAGE':'ELIMINATE CT'}`;
