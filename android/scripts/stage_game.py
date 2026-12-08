@@ -5,8 +5,15 @@ import pathlib
 import shutil
 import sys
 
-FILES = ("index.html", "sw.js", "offline-assets.js", "manifest.webmanifest", "LICENSE", "ASSET_NOTICES.md", "cs16forge.txt", ".nojekyll")
+FILES = ("index.html", "manifest.webmanifest", "LICENSE", "ASSET_NOTICES.md", "cs16forge.txt")
 DIRS = ("js", "css", "assets")
+DEAD_JS = {
+    "audio.js", "bots.js", "buymenu.js", "camera-profile.js", "chat.js",
+    "config.js", "economy.js", "grenades.js", "hud.js", "input.js",
+    "main.js", "maps.js", "net.js", "physics.js", "player.js",
+    "scoreboard.js", "state.js", "weapons.js",
+    "modes/deathmatch.js", "modes/teamdm.js",
+}
 
 parser = argparse.ArgumentParser()
 parser.add_argument("game_root", type=pathlib.Path)
@@ -22,30 +29,17 @@ if target.exists():
 target.mkdir(parents=True)
 for path in FILES:
     file = source / path
-    if file.is_file() and path != ".nojekyll":
+    if file.is_file():
         shutil.copy2(file, target / path)
 for part in DIRS:
     if not (source / part).is_dir():
         sys.exit(f"ERROR: missing {part}/")
     shutil.copytree(source / part, target / part, symlinks=False)
 
-# WebView already serves bundled assets offline. Disable Service Worker 'prepare all'\
-# to avoid caching hundreds of MB a second time. Only the staged APK copy changes.
-offline = target / "js" / "offline.js"
-if offline.is_file():
-    text = offline.read_text(encoding="utf-8")
-    marker = " const supported='serviceWorker' in navigator && window.isSecureContext;"
-    if marker not in text:
-        sys.exit("ERROR: offline.js changed; inspect it before shipping the APK")
-    replacement = ''' if(navigator.userAgent.includes('BlockStrikeAndroid/')) {
-  show('Semua aset sudah ada di APK. Tidak perlu Prepare Offline.');
-  if(button){button.disabled=true;button.textContent='INCLUDED IN APK';}
-  if(refresh)refresh.addEventListener('click',()=>showRefresh('Untuk memperbarui game Android, instal APK versi terbaru.'));
-  showRefresh('BLOCK STRIKE Android · paket aset offline.');
-  return;
- }
-''' + marker
-    offline.write_text(text.replace(marker, replacement, 1), encoding="utf-8")
+for rel in DEAD_JS:
+    dead_file = target / "js" / rel
+    if dead_file.is_file():
+        dead_file.unlink()
 
 count = sum(1 for f in target.rglob('*') if f.is_file())
 size = sum(f.stat().st_size for f in target.rglob('*') if f.is_file())
