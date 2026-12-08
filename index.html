@@ -81,11 +81,20 @@
  <div><button id="pickupAccept">AMBIL</button><button id="pickupCancel" aria-label="Tutup indikator">×</button></div>
 </div>
 <div id="controlEditor" class="hidden" role="dialog" aria-label="Atur tombol mobile">
- <div class="layout-toolbar"><strong>CUSTOM CONTROL LAYOUT</strong><span>Seret ikon untuk memindah · preset CS Android atau 2/3/4 jari</span>
-  <div class="layout-config"><button data-preset="classic">CS Android</button><button data-preset="two">2 Jari</button><button data-preset="three">3 Jari</button><button data-preset="four">4 Jari</button>
-  <label>Dipilih: <b id="layoutCurrent">FIRE</b></label><label>Ukuran <input id="layoutSize" type="range" min="38" max="90" value="52"></label>
-  <label>Transparansi <input id="layoutOpacity" type="range" min=".35" max="1" step=".05" value=".8"></label>
-  <button id="layoutReset">RESET</button><button id="layoutCancel">BATAL</button><button id="layoutSave" class="primary">SIMPAN</button></div>
+ <div class="layout-toolbar"><strong>CS 1.6 TOUCH &amp; HUD EDITOR</strong><span>Seret tombol atau elemen HUD · pilih preset atau profil tersimpan</span>
+  <div class="layout-config">
+   <label>Profil <select id="layoutProfile" aria-label="Layout profile"><option value="1">Profil 1</option><option value="2">Profil 2</option><option value="3">Profil 3</option></select></label>
+   <button type="button" data-preset="classic">CS Android</button><button type="button" data-preset="two">2 Jari</button><button type="button" data-preset="three">3 Jari</button><button type="button" data-preset="four">4 Jari</button>
+   <label>Dipilih: <b id="layoutCurrent">FIRE</b></label>
+   <label>Ukuran <input id="layoutSize" type="range" min="36" max="96" value="52"></label>
+   <label>Transparansi <input id="layoutOpacity" type="range" min=".3" max="1" step=".05" value=".85"></label>
+   <label class="layout-check"><input id="layoutSnapGrid" type="checkbox"> Grid</label>
+   <button type="button" id="layoutToggleHide">SEMBUNYIKAN</button>
+   <button type="button" id="layoutResetOne">RESET ITEM</button>
+   <button type="button" id="layoutReset">RESET SEMUA</button>
+   <button type="button" id="layoutCancel">BATAL</button>
+   <button type="button" id="layoutSave" class="primary">SIMPAN</button>
+  </div>
  </div>
 </div>
 <div id="menu" class="screen" aria-label="Block Strike main menu">
