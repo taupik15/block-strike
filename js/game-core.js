@@ -390,7 +390,52 @@ function mkGun(k){
  g.userData.flash=flash;weaponInstances[asset]=g;if(k==='shield')weaponInstances.shield=g;return g;
 }
 function refreshWeaponChips(){
- const box=$('chips');box.innerHTML='';const choices=Phase14C.allowedIndices(inventory,W);choices.forEach((i,slot)=>{const k=inventory[i],d=document.createElement('div');d.className='chip'+(i===wi?' on':'');d.dataset.index=String(i); d.textContent=(slot+1)+' '+(k==='shield'?W[Phase14C.pistol(inventory)||'usp'].n+' + SHIELD':(WeaponImport.active(k)?.name||W[k].n));d.addEventListener('pointerdown',e=>{e.stopPropagation();setW(i)});GoldSrcSprites.chip(d,k,i===wi);box.appendChild(d)});const c4=document.createElement('button');c4.id='c4Chip';c4.type='button';c4.className='chip c4-chip'+(BombMode.hasHumanC4?.()?'':' hidden');c4.setAttribute('aria-label','Equip C4');c4.textContent='C4';c4.addEventListener('pointerdown',e=>{e.stopPropagation();BombMode.selectC4?.()});GoldSrcSprites.chip(c4,'c4',false);if(!c4.querySelector('img')){const icon=document.createElement('img');icon.className='goldsrc-slot';icon.src='assets/ui/icons/c4.png';icon.alt='';c4.prepend(icon);}box.appendChild(c4);
+ const box=$('chips');box.innerHTML='';
+ const choices=Phase14C.allowedIndices(inventory,W);
+ const slotIcon=k=>{
+  if(k==='knife')return 'assets/touch-icons/w_knife.svg';
+  const cat=W[k]?.c||W[k]?.cat||'';
+  if(k==='usp'||k==='glock18'||k==='deagle'||k==='p228'||k==='fiveseven'||k==='elite'||k==='shield'||cat==='pistol')return 'assets/touch-icons/w_pistol.svg';
+  return 'assets/touch-icons/w_rifle.svg';
+ };
+ const slotNum=k=>{
+  if(k==='knife')return 3;
+  const cat=W[k]?.c||W[k]?.cat||'';
+  if(k==='usp'||k==='glock18'||k==='deagle'||k==='p228'||k==='fiveseven'||k==='elite'||k==='shield'||cat==='pistol')return 2;
+  return 1;
+ };
+ choices.forEach((i,idx)=>{
+  const k=inventory[i],d=document.createElement('div');
+  d.className='chip cs-slot'+(i===wi?' on':'');d.dataset.index=String(i);d.dataset.slot=String(slotNum(k));
+  const num=document.createElement('span');num.className='slot-num';num.textContent=String(slotNum(k));
+  const icon=document.createElement('img');icon.className='cs-slot-svg';icon.src=slotIcon(k);icon.alt='';
+  const lbl=document.createElement('span');lbl.className='slot-name';lbl.textContent=(k==='shield'?(W[Phase14C.pistol(inventory)||'usp'].n+'+SHIELD'):(WeaponImport.active(k)?.name||W[k].n));
+  d.append(num,icon,lbl);
+  d.addEventListener('pointerdown',e=>{e.stopPropagation();setW(i)});
+  GoldSrcSprites.chip(d,k,i===wi);
+  box.appendChild(d);
+ });
+ // Slot 4: Grenade (only shown when player owns at least one grenade)
+ const totalGren=(grenades?.he||0)+(grenades?.flash||0)+(grenades?.smoke||0);
+ const gr=document.createElement('button');
+ gr.id='grenadeChip';gr.type='button';gr.className='chip cs-slot gren-chip'+(totalGren>0?'':' hidden');gr.dataset.slot='4';
+ gr.setAttribute('aria-label','Grenade slot');
+ const gNum=document.createElement('span');gNum.className='slot-num';gNum.textContent='4';
+ const gIcon=document.createElement('img');gIcon.className='cs-slot-svg';gIcon.src='assets/touch-icons/w_grenade.svg';gIcon.alt='';
+ const gLbl=document.createElement('span');gLbl.className='slot-name';gLbl.textContent='×'+totalGren;
+ gr.append(gNum,gIcon,gLbl);
+ gr.addEventListener('pointerdown',e=>{e.stopPropagation();$('grenadeTypeBtn')?.click()});
+ box.appendChild(gr);
+ // Slot 5: C4 (only shown when player carries C4)
+ const c4=document.createElement('button');c4.id='c4Chip';c4.type='button';c4.className='chip cs-slot c4-chip'+(BombMode.hasHumanC4?.()?'':' hidden');c4.dataset.slot='5';
+ c4.setAttribute('aria-label','Equip C4');
+ const cNum=document.createElement('span');cNum.className='slot-num';cNum.textContent='5';
+ const cIcon=document.createElement('img');cIcon.className='cs-slot-svg';cIcon.src='assets/touch-icons/w_c4.svg';cIcon.alt='';
+ const cLbl=document.createElement('span');cLbl.className='slot-name';cLbl.textContent='C4';
+ c4.append(cNum,cIcon,cLbl);
+ c4.addEventListener('pointerdown',e=>{e.stopPropagation();BombMode.selectC4?.()});
+ GoldSrcSprites.chip(c4,'c4',false);
+ box.appendChild(c4);
 }
 function setW(i){
  if(BombMode.locked()||!inventory.length||!viewScene)return false;
