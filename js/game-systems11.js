@@ -35,6 +35,7 @@ const Phase11=(()=>{
   }
   b.crouching=b.crouchTarget;
  }
+ const _xAxis=new THREE.Vector3(1,0,0),_invQuat=new THREE.Quaternion(),_modQuat=new THREE.Quaternion();
  function updateBotPose(b,dt){
   if(!b||b.dead)return;
   const blend=b.crouchPose=clamp((b.crouchPose||0)+(Number(!!b.crouching)-(b.crouchPose||0))*Math.min(1,dt*10),0,1);
@@ -51,10 +52,13 @@ const Phase11=(()=>{
    // Mixer may overwrite tracked joints. For untracked joints, undo the last
    // procedural delta before applying the next pose, avoiding accumulation.
    if(entry.prevPost&&entry.prevMod&&bone.quaternion.angleTo(entry.prevPost)<.0001){
-    bone.quaternion.multiply(entry.prevMod.clone().invert());
+    bone.quaternion.multiply(_invQuat.copy(entry.prevMod).invert());
    }
-   const mod=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0),entry.offset*blend);
-   bone.quaternion.multiply(mod);entry.prevPost=bone.quaternion.clone();entry.prevMod=mod;
+   _modQuat.setFromAxisAngle(_xAxis,entry.offset*blend);
+   bone.quaternion.multiply(_modQuat);
+   if(!entry.prevPost)entry.prevPost=new THREE.Quaternion();
+   if(!entry.prevMod)entry.prevMod=new THREE.Quaternion();
+   entry.prevPost.copy(bone.quaternion);entry.prevMod.copy(_modQuat);
   }
  }
  // Kept for callers from older batches. The native Five-SeveN replacement

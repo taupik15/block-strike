@@ -207,11 +207,11 @@ function within(b,h,margin=0){
 function contentsAt(col,h){
   const {pn,pf,c0,c1}=col.pointClip||col.clip;
   let node=col.pointClip?col.pointHead:col.head;
-  while(node>=0){
+  for(let steps=0;node>=0&&steps<257;steps++){
    const k=pn[node]*4,side=pf[k]*h[0]+pf[k+1]*h[1]+pf[k+2]*h[2]-pf[k+3];
    node=side>=0?c0[node]:c1[node];
   }
-  return node;
+  return node>=0?-2:node;
 }
 // Sample feet, torso and eye separately. Point hull is preferable to the expanded movement hull.
 function pointWater(col,g){
@@ -238,7 +238,7 @@ function viewMotion(st,travel,speed,dt,grounded,lateral=0){
  return {camera:Math.sin(st.phase)*.03*st.amplitude,x:Math.sin(st.phase*.5)*.005*st.amplitude+st.sway*.003,y:Math.abs(Math.sin(st.phase))*.006*st.amplitude};
 }
 function movePlayer(col,T,st,wish,dt,jump,crouching=false) {
- const priorHead=col.head;if(crouching&&Number.isInteger(col.crouchHead))col.head=col.crouchHead;
+ const priorHead=col.head;if(crouching&&Number.isInteger(col.crouchHead)&&col.crouchHead>=0)col.head=col.crouchHead;
  st.landed=0;st.jumped=false;
  try{
   let h=unstick(col,toHammer(T,st.pos)),vz=(st.vy||0)/T.k;
@@ -411,12 +411,14 @@ function snapSpawn(col, gx, gz) {
 
 // ---- klien untuk game-core.js ----
 function loadCollision(dir) {
+  const ok = (r, name) => { if (!r.ok) throw Error('Failed to load ' + name + ' (' + r.status + ')'); return r; };
   return Promise.all([
-    fetch(dir + '/collision/clip.json').then(r => r.json()),
-    fetch(dir + '/collision/clip_planes.bin').then(r => r.arrayBuffer()),
-    fetch(dir + '/collision/clip_nodes.bin').then(r => r.arrayBuffer()),
-    fetch(dir + '/collision/entities.json').then(r => r.json())
+    fetch(dir + '/collision/clip.json').then(r => ok(r, 'clip.json').json()),
+    fetch(dir + '/collision/clip_planes.bin').then(r => ok(r, 'clip_planes.bin').arrayBuffer()),
+    fetch(dir + '/collision/clip_nodes.bin').then(r => ok(r, 'clip_nodes.bin').arrayBuffer()),
+    fetch(dir + '/collision/entities.json').then(r => ok(r, 'entities.json').json())
   ]).then(([meta, pb, nb, ent]) => {
+    if (pb.byteLength % 16 !== 0 || nb.byteLength % 8 !== 0) throw Error('Corrupt collision binary buffer');
     const n = nb.byteLength / 8, dv = new DataView(nb);
     const clip = { pf: new Float32Array(pb), pn: new Int32Array(n), c0: new Int16Array(n), c1: new Int16Array(n) };
     for (let i = 0; i < n; i++) {
@@ -424,7 +426,8 @@ function loadCollision(dir) {
       clip.c0[i] = dv.getInt16(i * 8 + 4, true);
       clip.c1[i] = dv.getInt16(i * 8 + 6, true);
     }
-    return { clip, T: makeTransform(meta), head: 0, crouchHead:meta.hulls?.["3"], breakables: ent.breakables, buyzones: ent.buyzones, spawns: ent.spawns };
+    const rawCrouch = meta.hulls?.["3"];
+    return { clip, T: makeTransform(meta), head: 0, crouchHead: Number.isInteger(rawCrouch) && rawCrouch >= 0 ? rawCrouch : null, breakables: ent.breakables, buyzones: ent.buyzones, spawns: ent.spawns };
   });
 }
 function snapFloor(col, gx, gz) {
@@ -436,7 +439,7 @@ function snapFloor(col, gx, gz) {
 // GoldSrc hull 1 is 72 units tall, hull 3 is 36. Their centers
 // differ by 18 units when preserving the same feet position.
 function changeStance(col, pos, fromCrouch, toCrouch, grounded=true, actors=[]){
- if(fromCrouch===toCrouch||!Number.isInteger(col.crouchHead))return true;
+ if(fromCrouch===toCrouch||!Number.isInteger(col.crouchHead)||col.crouchHead<0)return true;
  const origin=toHammer(col.T,pos.toArray()),hull={...col,head:toCrouch?col.crouchHead:(col.standHead??col.head)};
  // Stance changes must not expand into an actor above or beside us. A zero-
  // length movement trace intentionally ignores existing actor overlaps, so

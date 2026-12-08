@@ -54,12 +54,28 @@ async function index(file){
   }
   p=next;
  }
- archive=file;entries=list;
+ const ranges=[];
+ for(const e of list){
+  if(!e.issue&&e.compressed>0){
+   const rEnd=e.start+30+e.compressed;
+   ranges.push([e.start,rEnd,e]);
+  }
+ }
+ ranges.sort((a,b)=>a[0]-b[0]);
+ for(let i=1;i<ranges.length;i++){
+  if(ranges[i][0]<ranges[i-1][1]){
+   ranges[i][2].issue='Overlapping ZIP entry ranges are unsupported';
+  }
+ }
+ archive=file;entries=list;totalExtracted=0;
  return list.map(({id,path,bytes,issue})=>({id,path,bytes,issue}));
 }
+const MAX_TOTAL_EXTRACTED=256*MiB;
+let totalExtracted=0;
 async function extract(id){
  const entry=entries[id];
  if(!archive||!entry||entry.issue)error(entry?.issue||'Unknown ZIP entry.');
+ if(totalExtracted+entry.bytes>MAX_TOTAL_EXTRACTED)error('Cumulative ZIP extraction limit exceeded.');
  const local=await read(archive,entry.start,30);
  if(local.getUint32(0,true)!==0x04034b50||local.getUint16(8,true)!==entry.method||
     local.getUint16(6,true)!==entry.flags)error('Invalid ZIP local header.');
@@ -88,6 +104,7 @@ async function extract(id){
   if(!inflate.ended)error('Incomplete DEFLATE stream.');
  }
  if(used!==entry.bytes||((crc^0xffffffff)>>>0)!==entry.crc)error('ZIP entry failed size or CRC verification.');
+ totalExtracted+=used;
  return output.buffer;
 }
 self.onmessage=async({data:{request,file,id}})=>{

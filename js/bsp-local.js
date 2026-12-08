@@ -168,8 +168,9 @@ const LocalBSP=(()=>{
   const [entity,planes,tex,verts,,nodes,texinfo,faces,lighting,clipnodes,leaves,,edges,surfedges,models]=lumps;
   const files=entities(entity),external=wadDirectory(wadBuffers);
   for(const [name,view] of globalTextures)if(!external.has(name)||!validWadTexture(external.get(name),name))external.set(name,view);
+  if(planes.byteLength%20||clipnodes.byteLength%8||models.byteLength%64||verts.byteLength%12||faces.byteLength%20||texinfo.byteLength%40||edges.byteLength%4||surfedges.byteLength%4)fail('Invalid BSP lump size.');
   const model=i=>slice(models,i*64,64);
-  const world=model(0),head=integer(world,40),crouchHead=integer(world,48);
+  const world=model(0),head=integer(world,40),rawCrouchHead=integer(world,48),crouchHead=rawCrouchHead>=0?rawCrouchHead:null;
   // Preserve GoldSrc handedness in the right-handed Y-up renderer.
   const T={c:1,s:0,k:.02,zSign:-1};
   const planeBuffer=new Float32Array(planes.byteLength/20*4);
@@ -189,7 +190,7 @@ const LocalBSP=(()=>{
    visited[node]=2;
   }
   if(head<0)fail('BSP has no standing collision hull.');
-  validateNode(head);validateNode(crouchHead);
+  validateNode(head);if(crouchHead!==null)validateNode(crouchHead);
   const point=e=>{
    const parts=(e.origin||'').trim().split(/\s+/).map(Number);
    return parts.length===3&&parts.every(Number.isFinite)?parts:null;
@@ -258,7 +259,6 @@ const LocalBSP=(()=>{
    ladders:files.filter(e=>e.classname==='func_ladder').map(bounds),water:files.filter(e=>e.classname==='func_water').map(bounds),
    buyzones:files.filter(e=>e.classname==='func_buyzone').map(e=>({...bounds(e),team:e.team==='1'?'T':e.team==='2'?'CT':null})),local:true};
   const textures=texturesOf(tex);
-  if(planes.byteLength%20||clipnodes.byteLength%8||models.byteLength%64||verts.byteLength%12||faces.byteLength%20||texinfo.byteLength%40)fail('Invalid BSP lump size.');
   const atlas=BSPVisuals.lightmaps(lighting);
   const batches=new Map(), doors=[],destructibles=[],warnings=[];
 
@@ -267,16 +267,24 @@ const LocalBSP=(()=>{
    const first=integer(brush,56),count=integer(brush,60);
    if(first<0||count<0||(first+count)*20>faces.byteLength)fail('Invalid BSP surface range.');
    for(let f=first;f<first+count;f++){
-    const face=f*20,n=faces.getInt16(face+8,true),edgeStart=integer(faces,face+4),j=faces.getInt16(face+10,true)*40;
+    const face=f*20,n=faces.getInt16(face+8,true),edgeStart=integer(faces,face+4),tiIdx=faces.getInt16(face+10,true),j=tiIdx*40;
+    if(tiIdx<0||j+40>texinfo.byteLength)fail('Invalid BSP texinfo index.');
     const index=integer(texinfo,j+32),info=textures[index],name=info?.name.toLowerCase()||'missing';
     if(n<3||name.startsWith('sky')||/^(clip|origin|aaatrigger|nodraw)$/.test(name))continue;
     triangles+=n-2;
     if(n>128||triangles>220000)fail('BSP geometry exceeds the browser import limit.');
+    if(edgeStart<0||(edgeStart+n)*4>surfedges.byteLength)fail('Invalid BSP surfedge range.');
     const u=vec(texinfo,j),v=vec(texinfo,j+16),ud=real(texinfo,j+12),vd=real(texinfo,j+28);
+    if(![...u,...v,ud,vd].every(Number.isFinite))fail('Invalid BSP texinfo vectors.');
     const poly=[];
     for(let k=0;k<n;k++){
-     const edge=integer(surfedges,(edgeStart+k)*4);
-     poly.push(vec(verts,edges.getUint16(Math.abs(edge)*4+(edge<0?2:0),true)*12));
+     const edge=integer(surfedges,(edgeStart+k)*4),eOff=Math.abs(edge)*4;
+     if(eOff+4>edges.byteLength)fail('Invalid BSP edge index.');
+     const vOff=edges.getUint16(eOff+(edge<0?2:0),true)*12;
+     if(vOff+12>verts.byteLength)fail('Invalid BSP vertex index.');
+     const pt=vec(verts,vOff);
+     if(!pt.every(Number.isFinite))fail('Invalid BSP vertex coordinates.');
+     poly.push(pt);
     }
     const uv=poly.map(p=>[p[0]*u[0]+p[1]*u[1]+p[2]*u[2]+ud,p[0]*v[0]+p[1]*v[1]+p[2]*v[2]+vd]);
     const light=integer(texinfo,j+36)&1?null:atlas.add(uv,integer(faces,face+16),[0,1,2,3].map(i=>faces.getUint8(face+12+i)));
@@ -333,18 +341,24 @@ const LocalBSP=(()=>{
   const textureCache=new Map(),lightmaps=atlas.finish();
   if(atlas.limited)warnings.push('Some surfaces exceed the static lightmap budget.');
   if(atlas.nonStatic)warnings.push('Animated BSP lightstyles are displayed as static lightmaps.');
-  for(const {index,name,info,positions,uvs,uv2,page,door,opacity,worldSurface,destructible,nonSolid} of batches.values()){
-   if(!textureCache.has(index)){
-    const wad=external.get(name),embedded=info&&integer(info.view,24)>0;
-    const candidate=embedded?info:wad?textureInfo(wad):null;
-    pixels+=(candidate?.width||0)*(candidate?.height||0);
-    if(pixels>12000000)fail('BSP texture budget exceeded.');
-    textureCache.set(index,decodeTexture(candidate,name));
+  try{
+   for(const {index,name,info,positions,uvs,uv2,page,door,opacity,worldSurface,destructible,nonSolid} of batches.values()){
+    if(!textureCache.has(index)){
+     const wad=external.get(name),embedded=info&&integer(info.view,24)>0;
+     const candidate=embedded?info:wad?textureInfo(wad):null;
+     pixels+=(candidate?.width||0)*(candidate?.height||0);
+     if(pixels>12000000)fail('BSP texture budget exceeded.');
+     textureCache.set(index,decodeTexture(candidate,name));
+    }
+    const map=textureCache.get(index);
+    if(!map)missing.add(name);
+    meshes.push({name,positions:new Float32Array(positions),uvs:new Float32Array(uvs),
+     uv2:uv2.length?new Float32Array(uv2):null,map,lightmap:lightmaps[page],door,opacity,worldSurface,destructible,nonSolid});
    }
-   const map=textureCache.get(index);
-   if(!map)missing.add(name);
-   meshes.push({name,positions:new Float32Array(positions),uvs:new Float32Array(uvs),
-    uv2:uv2.length?new Float32Array(uv2):null,map,lightmap:lightmaps[page],door,opacity,worldSurface,destructible,nonSolid});
+  }catch(e){
+   for(const t of lightmaps)t?.dispose?.();
+   for(const t of textureCache.values())t?.dispose?.();
+   throw e;
   }
   return {col,sites,mode,objectives,meshes,doors,destructibles,warnings,files,missing:[...missing],
    spawn:{ct:BSP.toGame(T,spawnTeams.CT[0]),t:BSP.toGame(T,spawnTeams.T[0])}};

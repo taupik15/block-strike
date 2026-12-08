@@ -12,11 +12,12 @@ function loadBspSky(dir, man, scene, loadTexture) {
 // Props (model .mdl statis) tahap 4b. Setiap model dimuat sekali lalu di-clone per instance.
 // Sumbu lokal di-swap (vx, vz, vy) seperti pada tools/bsp2json/export_props.py.
 function loadBspProps(dir, scene, loadTexture) {
+  const ok = (r, name) => { if (!r.ok) throw new Error('Failed to load ' + name + ' (' + r.status + ')'); return r; };
   return Promise.all([
-    fetch(dir + '/props/props.json').then(r => r.json()),
-    fetch(dir + '/props/props.bin').then(r => r.arrayBuffer())
+    fetch(dir + '/props/props.json').then(r => ok(r, 'props.json').json()),
+    fetch(dir + '/props/props.bin').then(r => ok(r, 'props.bin').arrayBuffer())
   ]).then(([pj, buf]) => {
-    const protos = {};
+    const protos = {}, used = new Set();
     Object.keys(pj.models).forEach(key => {
       const g = new THREE.Group();
       pj.models[key].groups.forEach(gr => {
@@ -42,10 +43,18 @@ function loadBspProps(dir, scene, loadTexture) {
     pj.instances.forEach(inst => {
       const proto = protos[inst.model];
       if (!proto) return;
+      used.add(inst.model);
       const o = proto.clone(true);
       o.position.set(inst.x, inst.y, inst.z);
       o.rotation.y = inst.rotY;
       scene.add(o);o.traverse(m=>{if(m.isMesh)scene.userData.rayMeshes?.push(m)});
+    });
+    Object.keys(protos).forEach(key => {
+      if (used.has(key)) return;
+      protos[key].traverse(o => {
+        if (o.geometry) o.geometry.dispose();
+        if (o.material) { const mats = Array.isArray(o.material) ? o.material : [o.material]; mats.forEach(m => m.dispose()); }
+      });
     });
   });
 }
@@ -64,7 +73,7 @@ window.loadBspWorld = function (dir, scene) {
     if (!r.ok) throw new Error('manifest ' + dir);
     return r.json();
   }).then(man => {
-    return fetch(dir + '/geo.bin').then(r => r.arrayBuffer()).then(buf => {
+    return fetch(dir + '/geo.bin').then(r => { if (!r.ok) throw new Error('geo.bin ' + dir); return r.arrayBuffer(); }).then(buf => {
       const lmCache = {};
       const intensity = man.lightmapIntensity ?? 1;
       const texOpts = (t, nearest) => {
@@ -105,6 +114,9 @@ window.loadBspWorld = function (dir, scene) {
         if (errors.length) throw new Error('Tekstur map gagal dimuat: ' + errors[0]);
       });
     });
+  }).catch(err => {
+    for (const t of textures.values()) t?.dispose?.();
+    throw err;
   }).finally(() => Promise.all(pending)); // drain texture work before map retry
 };
 

@@ -59,7 +59,7 @@ const RuntimeHealth=(()=>{
   if(r?.capabilities){const c=r.capabilities;lines.push(`WebGL ${c.isWebGL2?2:1} | bone uniforms ${c.maxVertexUniforms} | float vertex textures ${c.floatVertexTextures?'yes':'no'}`);}
   if(typeof AssetMemory!=='undefined'){const m=AssetMemory.stats();lines.push(`Decoded audio ${(m.bytes/1048576).toFixed(1)} MiB | pending ${m.pending} | memory mode ${m.constrained?'limited':'normal'}`);}
   if(typeof characterLOD!=='undefined')lines.push(`Character LOD | culled ${characterLOD.culled} | pose deferred ${characterLOD.deferred} | evaluated ${characterLOD.evaluated}`);
-  if(typeof S!=='undefined'&&S?.userData?.staticBatch){const b=S.userData.staticBatch;lines.push(`Static boxes ${b.boxes} → ${b.batches} batches | instancing ${BSPVisuals.canInstance(r)?'yes':'no'}`);}
+  if(typeof S!=='undefined'&&S?.userData?.staticBatch){const b=S.userData.staticBatch;lines.push(`Static boxes ${b.boxes} → ${b.batches} batches | instancing ${typeof BSPVisuals!=='undefined'&&BSPVisuals.canInstance(r)?'yes':'no'}`);}
   if(typeof CharacterCompat!=='undefined'){const notes=CharacterCompat.summary();lines.push(`Rigid bots ${typeof bots==='undefined'?0:bots.filter(b=>b.fallbackRig).length} | model warnings ${notes.length}`);if(notes.length)lines.push(...notes.slice(0,3));}
   const col=typeof window!=='undefined'?window.bspCol:null;
   if(col?.local&&p&&typeof BSP!=='undefined'){
@@ -101,7 +101,7 @@ const RuntimeHealth=(()=>{
  function stopControls(){
   // A context loss or persistent runtime fault is a genuine interruption.
   try{resetInputs();P.jumpHeld=false;}catch(e){console.warn('Input release',e)}
-  try{resetWeaponVoices();CS16SFX.reset?.();LocalMapMedia.pauseAmbient?.();Phase10.resetVoices?.();}catch(e){console.warn('Audio release',e)}
+  for(const fn of [()=>typeof resetWeaponVoices==='function'&&resetWeaponVoices(),()=>typeof CS16SFX!=='undefined'&&CS16SFX.reset?.(),()=>typeof LocalMapMedia!=='undefined'&&LocalMapMedia.pauseAmbient?.(),()=>typeof Phase10!=='undefined'&&Phase10.resetVoices?.()]){try{fn();}catch(e){console.warn('Audio release',e)}}
  }
  function end(t,updateOK){
   stage('frame end');if(stagePeak>=25)lastSlow=`${stagePeakName} ${stagePeak.toFixed(0)} ms`;

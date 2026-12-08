@@ -8,21 +8,24 @@ const MapImporter=(()=>{
  const ext=path=>basename(path).split('.').at(-1);
  function zip(file){
   const worker=new Worker('js/map-zip-worker.js'),jobs=new Map();
-  let id=0;
+  let id=0,dead=false;
   worker.onmessage=({data})=>{
    const job=jobs.get(data.request);if(!job)return;
    jobs.delete(data.request);
    if(data.error)job.reject(Error(data.error));else job.resolve(data.value);
   };
   worker.onerror=()=>{
+   dead=true;
    for(const job of jobs.values())job.reject(Error('Map ZIP worker failed.'));
-   jobs.clear();
+   jobs.clear();worker.terminate();
   };
   function send(args){
+   if(dead)return Promise.reject(Error('Map ZIP worker is closed.'));
    const request=++id;
    return new Promise((resolve,reject)=>{jobs.set(request,{resolve,reject});worker.postMessage({request,...args})});
   }
   return {list:()=>send({file}),read:entry=>send({id:entry.id}),close:()=>{
+   dead=true;
    for(const job of jobs.values())job.reject(Error('Import cancelled.'));
    jobs.clear();worker.terminate();
   }};
@@ -208,8 +211,8 @@ const MapImporter=(()=>{
    const file=source.files.find(f=>ext(f.path)===suffix&&stem(f.path)===mapName);
    if(file)await attempt(file.buffer,type,type+' (imported)',true);
   }
-  if(!data.graph){
-   try{const res=await fetch('assets/yapb-pwf/'+mapName.toLowerCase()+'.pwf',{cache:'no-cache'});if(res.ok)await attempt(await res.arrayBuffer(),'PWF','PWF (bundled)')}
+  if(!data.graph&&/^[a-z0-9_-]+$/i.test(mapName)){
+   try{const res=await fetch('assets/yapb-pwf/'+encodeURIComponent(mapName.toLowerCase())+'.pwf',{cache:'no-cache'});if(res.ok)await attempt(await res.arrayBuffer(),'PWF','PWF (bundled)')}
    catch(e){issues.push('Bundled PWF lookup: '+e.message)}
   }
   let prior=null,priorPreferred=false;
@@ -234,7 +237,12 @@ const MapImporter=(()=>{
    else{data.graph=best.graph;data.navSource=best.origin+' (partial)';data.navValidation=best.check}
   }
   if(!data.navValidation.ok)issues.push('Bot navigation incomplete: spawn/objective connectivity not verified. Include matching .graph/.pwf/.nav in the map ZIP for best bot routes.');
-  await LocalMapMedia.compile(data,info,source.files,issues);
+  try{
+   await LocalMapMedia.compile(data,info,source.files,issues);
+  }catch(e){
+   disposePreview(data);
+   throw e;
+  }
   // WAD declarations can include unused packages; only warn when a texture remains unresolved.
   data.warnings.push(...new Set(issues.filter(issue=>!issue.startsWith('WAD not found:')||(data.missing.length&&!globalUsed.includes(basename(issue.slice(15)))))));
   return data;

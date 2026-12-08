@@ -13,13 +13,14 @@
  const SW_URL='./sw.js';
  const SW_SCOPE='./';
  const UPDATE_TIMEOUT_MS=20000;
- const supported='serviceWorker' in navigator && window.isSecureContext;
+ const isApk=navigator.userAgent.includes('BlockStrikeAndroid/');
+ const supported=!isApk&&'serviceWorker' in navigator && window.isSecureContext;
 
  if(!supported){
-  show('Cache offline memerlukan HTTPS dan Service Worker.');
+  show(isApk?'Mode aplikasi Android offline: semua aset bawaan sudah terpasang di APK.':'Cache offline memerlukan HTTPS dan Service Worker.');
   if(button)button.disabled=true;
   if(refresh)refresh.addEventListener('click',()=>{
-   showRefresh('Service Worker tidak tersedia di browser ini.');
+   showRefresh(isApk?'Update game dilakukan melalui instalasi APK terbaru.':'Service Worker tidak tersedia di browser ini.');
   });
   return;
  }
@@ -128,16 +129,20 @@
   });
  }
 
+ let activateTimer=null;
+ function clearActivateTimer(){if(activateTimer!==null){clearTimeout(activateTimer);activateTimer=null;}}
  function activate(reg){
   const worker=reg&&reg.waiting;
   if(!worker){
    showRefresh('Tidak ada update yang menunggu aktivasi.');
    return false;
   }
+  clearActivateTimer();
   activating=true;
   showRefresh('Mengaktifkan update. Game akan dimuat ulang…');
   // Prevent a silent no-op if a browser loses the controllerchange event.
-  setTimeout(()=>{
+  activateTimer=setTimeout(()=>{
+   activateTimer=null;
    if(activating){
     activating=false;
     refreshing=false;
@@ -149,12 +154,14 @@
   channel.port1.onmessage=({data})=>{
    channel.port1.close();
    if(data?.type==='blocked'){
+    clearActivateTimer();
     activating=false;refreshing=false;if(refresh)refresh.disabled=false;
     showRefresh(`Ada ${data.tabs} tab game terbuka. Tutup tab BLOCK STRIKE lainnya sebelum mengaktifkan update agar match tidak rusak.`);
    }
   };
   try{worker.postMessage({type:'ACTIVATE_UPDATE'},[channel.port2])}
   catch(error){
+   clearActivateTimer();
    activating=false;refreshing=false;if(refresh)refresh.disabled=false;channel.port1.close();
    showRefresh('Aktivasi update gagal: '+String(error?.message||error).slice(0,90));
   }
@@ -206,7 +213,7 @@
    // Offline: can still activate a worker that already finished downloading.
    try{
     const reg=await ensureRegistration();
-    if(reg.waiting){activate(reg);return;}
+    if(reg.waiting){refreshing=true;if(refresh)refresh.disabled=true;activate(reg);return;}
    }catch(_){}
    showRefresh('Tidak dapat memeriksa update. Versi game saat ini tetap aman.');
    return;

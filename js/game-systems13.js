@@ -272,9 +272,10 @@ const Phase13=(()=>{
   const desired=target.clone().add(offset),dir=desired.clone().sub(target),length=dir.length();
   let actual=length;
   if(length>.01&&obsM.length){ray.set(target,dir.normalize());ray.near=.12;ray.far=length;
-   const hit=ray.intersectObjects(obsM,true).find(x=>x.distance>.15);
-   if(hit)actual=Math.max(.24,hit.distance-.16);
-   ray.near=0;
+   try{
+    const hit=ray.intersectObjects(obsM,true).find(x=>x.distance>.15);
+    if(hit)actual=Math.max(.24,hit.distance-.16);
+   }finally{ray.near=0;}
   }
   cam.position.copy(target).addScaledVector(dir.normalize(),actual);cam.lookAt(target);
  }

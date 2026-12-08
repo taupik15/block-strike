@@ -169,7 +169,7 @@ const Phase9=(()=>{
    fallback.visible=false;
   });
  }
- document.addEventListener('blockstrike:weapon-skin-change',event=>{delete worldLoads[event.detail?.id]});
+ document.addEventListener('blockstrike:weapon-skin-change',event=>{const id=event.detail?.id;const prev=worldLoads[id];delete worldLoads[id];if(prev&&typeof AssetMemory!=='undefined')Promise.resolve(prev).then(src=>{if(src)AssetMemory.releaseSources([src])}).catch(()=>{});});
  function makeDrop(k,pos,ammo,reserve,crouch=false,replacing=null){
   if(!W[k]||k==='knife'||(dropped.length>=40&&!(replacing?.alive&&dropped.includes(replacing))))return null;
   const holder=new THREE.Group();holder.position.copy(pos);
@@ -320,27 +320,32 @@ const Phase9=(()=>{
   }
   return transmission<.63;
  }
+ const _segRay=new THREE.Raycaster(),_segDiff=new THREE.Vector3(),_segStart=new THREE.Vector3(),_segEnd=new THREE.Vector3(),_segTargets=[];
+ const _grenadeOffsets=[[0.09,0,0],[-0.09,0,0],[0,0.09,0],[0,-0.09,0],[0,0,0.09],[0,0,-0.09]];
  function worldSegment(a,b){
-  const diff=b.clone().sub(a),length=diff.length();if(length<1e-5)return {hit:false};
-  const worldTargets=obsM.filter(m=>m.visible!==false);
-  const rayc=new THREE.Raycaster(a,diff.multiplyScalar(1/length),0,length);
-  const hits=rayc.intersectObjects(worldTargets,true);
+  _segDiff.subVectors(b,a);const length=_segDiff.length();if(length<1e-5)return {hit:false};
+  _segTargets.length=0;for(let i=0;i<obsM.length;i++)if(obsM[i].visible!==false)_segTargets.push(obsM[i]);
+  _segDiff.multiplyScalar(1/length);
+  _segRay.set(a,_segDiff);_segRay.near=0;_segRay.far=length;
+  const hits=_segTargets.length?_segRay.intersectObjects(_segTargets,true):[];
   // Combine point BSP and rendered dynamic obstacles, taking the earliest contact.
   let result=window.bspCol&&typeof BSP!=='undefined'?BSP.tracePointSegment?.(bspCol,a,b):null;
   if(hits.length){
    const h=hits[0],normal=h.face?.normal?.clone().transformDirection(h.object.matrixWorld)||new THREE.Vector3(0,1,0),frac=h.distance/length;
-   if(normal.dot(diff)>0)normal.negate();
+   if(normal.dot(_segDiff)>0)normal.negate();
    if(!result?.hit||frac<result.frac)result={hit:true,frac,normal};
   }
-  if(!result&&window.bspCol&&!worldTargets.length&&typeof BSP!=='undefined')return BSP.traceSegment(bspCol,a,b);
+  if(!result&&window.bspCol&&!_segTargets.length&&typeof BSP!=='undefined')return BSP.traceSegment(bspCol,a,b);
   return result||{hit:false};
  }
  // Seven sampled rays approximate a finite grenade; blast/visibility stay point-sized.
  function grenadeSegment(a,b){
-  let best=worldSegment(a,b);const radius=.09;
-  for(const [x,y,z] of [[radius,0,0],[-radius,0,0],[0,radius,0],[0,-radius,0],[0,0,radius],[0,0,-radius]]){
-   const offset=V(x,y,z),start=a.clone().add(offset),end=b.clone().add(offset),h=worldSegment(start,end);
-   if(h.startsolid&&window.bspCol?.pointClip&&BSP.pointSolid(window.bspCol,end)===false)continue;
+  let best=worldSegment(a,b);
+  for(let i=0;i<_grenadeOffsets.length;i++){
+   const o=_grenadeOffsets[i];
+   _segStart.set(a.x+o[0],a.y+o[1],a.z+o[2]);_segEnd.set(b.x+o[0],b.y+o[1],b.z+o[2]);
+   const h=worldSegment(_segStart,_segEnd);
+   if(h.startsolid&&window.bspCol?.pointClip&&BSP.pointSolid(window.bspCol,_segEnd)===false)continue;
    if(h.hit&&(!best.hit||h.frac<best.frac))best=h;
   }
   return best;
@@ -686,9 +691,11 @@ const Phase9=(()=>{
   if(flashLayers.length)updateFlash(dt);
 
   for(const d of dropped)if(d.flight&&!advanceDropFlight(d.mesh,d.flight,dt))d.flight=null;
-  scanKits(dt);scanBotWeapons(dt);syncPickup();
+  scanKits(dt);scanBotWeapons(dt);
+  pickupScan-=dt;if(pickupScan<=0){pickupScan=.1;syncPickup();}
  }
- function clearItemDrops(){for(const d of dropped.slice())removeDrop(d);for(const d of kitDrops.slice())removeKit(d);kitScan=weaponScan=0;}
+ let pickupScan=0;
+ function clearItemDrops(){for(const d of dropped.slice())removeDrop(d);for(const d of kitDrops.slice())removeKit(d);kitScan=weaponScan=pickupScan=0;}
  function updateFlash(dt){
   activeFlash=flashStart=0;
   for(let i=flashLayers.length-1;i>=0;i--){

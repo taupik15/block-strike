@@ -9,7 +9,7 @@ function loadHeld(id){
   return custom||await loadMatchModel('assets/models/held/'+id+'.glb');
  })().then(g=>{heldModels[id]=g;return g}).catch(e=>{delete heldLoads[id];throw e}));
 }
-document.addEventListener('blockstrike:weapon-skin-change',event=>{const id=event.detail?.id;if(id){delete heldModels[id];delete heldLoads[id]}});
+document.addEventListener('blockstrike:weapon-skin-change',event=>{const id=event.detail?.id;if(id){if(heldModels[id]&&typeof AssetMemory!=='undefined')AssetMemory.releaseSources([heldModels[id]]);delete heldModels[id];delete heldLoads[id]}});
 // Attach rigid GoldSrc bone-local geometry, not the source scene/root.
 function botBone(body,name){return name&&(body?.getObjectByName(name)||body?.getObjectByName(THREE.PropertyBinding.sanitizeNodeName(name)))}
 function attachHeldMeshes(b,g,accept=()=>true){
@@ -106,14 +106,19 @@ function resetInputs(){
 }
 function requestLock(){try{const p=$('pad').requestPointerLock?.();p?.catch?.(()=>{})}catch(e){}}
 function inputBlocked(){return document.hidden||!running||RuntimeHealth.blocked()||!$('buyMenu').classList.contains('hidden')||!$('menu').classList.contains('hidden')||!$('weaponImportScreen').classList.contains('hidden')||(typeof Phase13!=='undefined'&&(Phase13.isSpectating()||Phase13.visibleOverlay()))}
-function syncAim(){
- GoldSrcSprites.scope(cur());
- const sniperWeapon=['awp','scout','g3sg1','sg550'].includes(cur());
- const sniper=aiming&&sniperWeapon;
- $('scopeOverlay').classList.toggle('hidden',!sniper);$('scopeOverlay').classList.toggle('active',sniper);
- const overlay=$('scopeOverlay');if(overlay.getAttribute('aria-hidden')!==String(!sniper))overlay.setAttribute('aria-hidden',String(!sniper));
- $('cross').classList.toggle('hidden',sniperWeapon);
- document.body.classList.toggle('has-scope',!!scopeLevels(cur()));if(vm)vm.visible=!sniper;
+let _lastAimState='';
+function syncAim(force=false){
+ const wId=cur(),sniperWeapon=['awp','scout','g3sg1','sg550'].includes(wId),sniper=aiming&&sniperWeapon,hasScope=!!scopeLevels(wId);
+ const key=wId+'|'+sniper+'|'+hasScope+'|'+(vm?1:0)+'|'+(vm?.visible?1:0);
+ if(force||_lastAimState!==key){
+  _lastAimState=key;
+  GoldSrcSprites.scope(wId);
+  const overlay=$('scopeOverlay');
+  overlay.classList.toggle('hidden',!sniper);overlay.classList.toggle('active',sniper);
+  if(overlay.getAttribute('aria-hidden')!==String(!sniper))overlay.setAttribute('aria-hidden',String(!sniper));
+  $('cross').classList.toggle('hidden',sniperWeapon);
+  document.body.classList.toggle('has-scope',hasScope);if(vm)vm.visible=!sniper;
+ }
  if(!aiming&&cam&&cam.fov!==baseFov){cam.fov=baseFov;cam.updateProjectionMatrix()}
 }
 let shotgunReload=null;

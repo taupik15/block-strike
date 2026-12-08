@@ -149,7 +149,8 @@ const WeaponImport=(()=>{'use strict';
   if(!result.length)throw Error('No usable v_/p_/w_.mdl, GLB, WAV or image files found');
   const prior=library.rows.get(id),hasModel=result.some(f=>['view','held','world'].includes(f.role));
   const inherited=!hasModel&&prior?.kind==='custom'?(prior.files||[]).filter(f=>!result.some(n=>n.role===f.role&&(n.role!=='sound'||basename(n.name)===basename(f.name)))):[];
-  const skin={id,kind:'custom',name:String(label||(!hasModel&&prior?.name)||files[0].name||'Custom weapon').slice(0,70),files:[...inherited,...result]};
+  const rawName=String(label||(!hasModel&&prior?.name)||files[0].name||'Custom weapon').replace(/[<>]/g,'').replace(/[\x00-\x1f\x7f]/g,' ').trim().slice(0,70)||'Custom weapon';
+  const skin={id,kind:'custom',name:rawName,files:[...inherited,...result]};
   await library.save(pack,[skin]);return skin;
  })}
  function reset(id,stock=false){return library.exclusive(async pack=>{if(!allowed.has(id))throw Error('Unknown weapon slot');if(stock)await library.save(pack,[{id,kind:'stock',name:'Original CS 1.6'}]);else await library.save(pack,[],[id])})}

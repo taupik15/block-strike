@@ -34,7 +34,10 @@ function renderBuyTab(tab){
   b.className='buy-item';b.dataset.item=item.id;b.disabled=!!reason;
   const icon=item.id==='nightvision'?'nightvision.svg':item.id.endsWith('Ammo')?'ammo.svg':item.id==='defuse'?'defuse.png':item.id+'.png';
   const cs16Icon=WeaponImport.imageUrl(item.id)||CS16VGUI.icon(item.id);
-  b.innerHTML='<img class="buy-icon" src="'+(cs16Icon||'assets/ui/icons/'+icon)+'" alt="'+item.name+'"><div><strong>'+item.name+'</strong><span>'+item.desc+'</span><small>'+(reason||'BUY')+'</small></div><b>$'+item.price+'</b>';
+  const img=document.createElement('img');img.className='buy-icon';img.src=cs16Icon||'assets/ui/icons/'+icon;img.alt=item.name;
+  const info=document.createElement('div'),title=document.createElement('strong'),desc=document.createElement('span'),state=document.createElement('small'),price=document.createElement('b');
+  title.textContent=item.name;desc.textContent=item.desc;state.textContent=reason||'BUY';price.textContent='$'+item.price;
+  info.append(title,desc,state);b.append(img,info,price);
   b.onclick=()=>purchase(item.id);box.appendChild(b);
  });
  $('buyCash').textContent='$'+money;$('buyContext').textContent=playerTeam+' · BUY '+Math.ceil(buyTime);$('buyHint').textContent=tab?'Pilih item untuk membeli':'Pilih kategori di sebelah kiri';

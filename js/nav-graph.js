@@ -119,7 +119,7 @@
     nb.age += dt;
 
     // replan periodik / setelah force
-    if (!nb.path || nb.age > 1.5 || !nb.target || Math.hypot(nb.target[0]-target.x,nb.target[2]-target.z)>3) {
+    if (!nb.path || nb.age > 1.5 || !nb.target || Math.hypot(nb.target[0]-target.x,nb.target[1]-target.z)>3) {
       const from = NG.nearest([p.x, p.y, p.z]);
       const to = NG.nearest([target.x, target.y, target.z]);
       nb.path = NG.path(from, to) || [];

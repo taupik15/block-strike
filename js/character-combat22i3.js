@@ -117,7 +117,7 @@
   t.needsUpdate=true;return t;
  }
  // ---- apply / restore on the viewmodel that is actually rendered ----
- const touched=new Map(),recolorCache=new Map();let lastSubject=null,lastKey='\u0000';
+ const touched=new WeakMap(),activeMats=new Set(),recolorCache=new Map();let lastSubject=null,lastKey='\u0000';
  function activePlayerModel(){
   const id=playerAvatar?.userData?.characterVoice?.id;
   if(!id)return null;
@@ -134,18 +134,21 @@
     if(!mat||!mat.map)continue;found++;
     let rec=touched.get(mat);if(!rec){rec={orig:mat.map,char:''};touched.set(mat,rec)}
     if(rec.char===key)continue;
-    if(!active){if(mat.map!==rec.orig){mat.map=rec.orig;mat.needsUpdate=true;stats.restored++}rec.char='';continue}
+    if(!active){if(mat.map!==rec.orig){mat.map=rec.orig;mat.needsUpdate=true;stats.restored++}rec.char='';activeMats.delete(mat);continue}
     const ck=rec.orig.uuid+'|'+key+'|'+kind;let tex=recolorCache.get(ck);
     if(!tex){tex=recolor(rec.orig,kind,pal);if(tex)recolorCache.set(ck,tex)}
-    if(tex){mat.map=tex;mat.needsUpdate=true;rec.char=key;changed++;stats.recolored++}
+    if(tex){mat.map=tex;mat.needsUpdate=true;rec.char=key;activeMats.add(mat);changed++;stats.recolored++}
    }
   });
   return found>0;
  }
- function restoreAll(){
-  for(const [mat,rec] of touched){if(mat.map!==rec.orig){mat.map=rec.orig;mat.needsUpdate=true;stats.restored++}rec.char=''}
+ function restoreAll(disposeCache=false){
+  for(const mat of activeMats){const rec=touched.get(mat);if(rec&&mat.map!==rec.orig){mat.map=rec.orig;mat.needsUpdate=true;stats.restored++}if(rec)rec.char='';}
+  activeMats.clear();
+  if(disposeCache){for(const tex of recolorCache.values())tex?.dispose?.();recolorCache.clear();}
   lastSubject=null;lastKey='\u0000';
  }
+ document.addEventListener('blockstrike:weapon-skin-change',()=>restoreAll(true));
  function renderSubject(){
   try{return Phase13?.isSpectating?.()?Phase13.getViewmodel():Phase9?.handlingGrenade?.()?Phase9.getViewmodel():(BombMode?.getViewmodel?.()||vm)}catch(_){return vm}
  }
@@ -189,8 +192,9 @@
  let activeBot=null;
  if(typeof botUpdate==='function'){
   const originalBotUpdate=botUpdate;
-  botUpdate=function(b,dt){activeBot=b;try{return originalBotUpdate.call(this,b,dt)}finally{activeBot=null;if(b&&b.visualMount&&!b.dead)b.visualMount.rotation.y=0}};
+  botUpdate=function(b,dt){activeBot=b;try{return originalBotUpdate.call(this,b,dt)}finally{activeBot=null}};
  }
+ const _hopPos=new THREE.Vector3(),_hopLowStart=new THREE.Vector3(),_hopLowEnd=new THREE.Vector3(),_hopHighStart=new THREE.Vector3(),_hopHighEnd=new THREE.Vector3();
  if(global.BSP?.moveActor&&global.BSP.pointLineBlocked){
   const originalMoveActor=global.BSP.moveActor;
   global.BSP.moveActor=function(col,T,st,wish,dt,jump,crouching,actors){
@@ -198,10 +202,11 @@
    if(b&&st&&Object.prototype.hasOwnProperty.call(st,'assistBrokenGlass')&&Object.prototype.hasOwnProperty.call(st,'climb')&&!jump&&!crouching&&st.on&&b.onGround!==false&&
       b.medium!=='water'&&b.medium!=='ladder'&&!b.routeJump&&!b.localRoute?.flight&&!b.routeLadder&&
       now>=(b.bs22AutoJumpUntil||0)&&Math.hypot(wish?.[0]||0,wish?.[1]||0)>.04&&col?.pointClip){
-    const k=T.k,dir=tmpB.set(wish[0],0,wish[1]).normalize(),pos=new THREE.Vector3().fromArray(st.pos);
-    const lowStart=pos.clone().add(new THREE.Vector3(0,-28*k,0)),lowEnd=lowStart.clone().addScaledVector(dir,26*k);
-    const highStart=pos.clone().add(new THREE.Vector3(0,8*k,0)),highEnd=highStart.clone().addScaledVector(dir,26*k);
-    try{const lowBlocked=global.BSP.pointLineBlocked(col,lowStart,lowEnd),highBlocked=global.BSP.pointLineBlocked(col,highStart,highEnd);auto=!!(lowBlocked&&!highBlocked)}catch(_){auto=false;}
+    const k=T.k,dir=tmpB.set(wish[0],0,wish[1]).normalize();
+    _hopPos.fromArray(st.pos);
+    _hopLowStart.set(_hopPos.x,_hopPos.y-28*k,_hopPos.z);_hopLowEnd.copy(_hopLowStart).addScaledVector(dir,26*k);
+    _hopHighStart.set(_hopPos.x,_hopPos.y+8*k,_hopPos.z);_hopHighEnd.copy(_hopHighStart).addScaledVector(dir,26*k);
+    try{const lowBlocked=global.BSP.pointLineBlocked(col,_hopLowStart,_hopLowEnd),highBlocked=global.BSP.pointLineBlocked(col,_hopHighStart,_hopHighEnd);auto=!!(lowBlocked&&!highBlocked)}catch(_){auto=false;}
     if(auto)st.jumpHeld=false;
    }
    const result=originalMoveActor.call(this,col,T,st,wish,dt,!!jump||auto,crouching,actors);

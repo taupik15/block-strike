@@ -14,9 +14,10 @@
   function load(dir, scene, collision, manifestIntensity) {
     mapDir = dir; col = collision; intensity = manifestIntensity || 1;
     doors.length = 0;
+    const ok = (r, name) => { if (!r.ok) throw new Error('Failed to load ' + name + ' (' + r.status + ')'); return r; };
     return Promise.all([
-      fetch(dir + '/doors.json').then(r => r.json()),
-      fetch(dir + '/doors_geo.bin').then(r => r.arrayBuffer())
+      fetch(dir + '/doors.json').then(r => ok(r, 'doors.json').json()),
+      fetch(dir + '/doors_geo.bin').then(r => ok(r, 'doors_geo.bin').arrayBuffer())
     ]).then(([meta, buf]) => {
       intensity = meta.lightmapIntensity || intensity;
       const loader = new THREE.TextureLoader(), lmCache = {}, texCache = {};

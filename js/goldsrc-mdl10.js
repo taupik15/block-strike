@@ -29,17 +29,19 @@ const report={};
   const sequences=[];
   for(let j=0;j<st.n;j++){
    const o=st.at+j*176,nFrames=i32(v,o+56),fps=f32(v,o+32),group=i32(v,o+156),animindex=i32(v,o+124);
-   if(nFrames<1||nFrames>4096||fps<=0||fps>1000)throw Error('Invalid animation frames/fps');
+   if(nFrames<1||nFrames>4096||!Number.isFinite(fps)||fps<=0||fps>1000)throw Error('Invalid animation frames/fps');
    if(group!==0)throw Error('External MDL sequence group not supported: '+group);
    checked(v,animindex,bt.n*12);
    const eventCount=i32(v,o+48),eventIndex=i32(v,o+52),events=[];
    if(eventCount>0&&eventCount<1024){checked(v,eventIndex,eventCount*76);for(let e=0;e<eventCount;e++){const p=eventIndex+e*76;events.push({frame:i32(v,p),event:i32(v,p+4),options:text(v,p+12,64)})}}
    sequences.push({name:text(v,o,32),fps,frames:nFrames,loop:!!(i32(v,o+36)&1),animindex,flags:i32(v,o+36),events});
   }
-  const textures=[];
+  const textures=[];let totalTexPixels=0;
   for(let j=0;j<tt.n;j++){
    const o=tt.at+j*80,w=i32(v,o+68),h=i32(v,o+72),at=i32(v,o+76);
-   if(w<1||h<1||w*h>4000000)throw Error('Invalid texture size');checked(v,at,w*h+768);
+   if(w<1||h<1||w*h>4000000)throw Error('Invalid texture size');
+   totalTexPixels+=w*h;if(totalTexPixels>16000000)throw Error('MDL total texture budget exceeded');
+   checked(v,at,w*h+768);
    textures.push({name:text(v,o,64),flags:i32(v,o+64),width:w,height:h,offset:at});
   }
   const skinRef=i32(v,192),skinFamilies=i32(v,196),skinIndex=i32(v,200),skin=[];
@@ -130,60 +132,69 @@ const report={};
    const anchor=new THREE.Object3D();anchor.name='mdl_attach_'+i;
    anchor.position.set(...a.position);bones[a.bone].add(anchor);
   });
-  const materials=parsed.textures.map(t=>texture(parsed,t,THREE));
+  const materials=parsed.textures.map(t=>texture(parsed,t,THREE)),usedMaterials=new Set(),builtGeos=[];
   const skeleton=new THREE.Skeleton(bones);
-  for(const data of parsed.meshes){
-   const vertices=[],uvs=[],nrm=[],indices=[],weights=[];const t=parsed.textures[data.texture];const v=parsed.view;
-   for(const tvert of data.triangles){
-    const bone=v.getUint8(data.info+tvert.vi),normBone=v.getUint8(data.normInfo+tvert.ni);
-    if(bone>=bones.length||normBone>=bones.length)throw Error('Vertex bone out of range');
-    const idx=data.pos+tvert.vi*12;
-    vertexWork.set(f32(v,idx),f32(v,idx+4),f32(v,idx+8)).applyMatrix4(bones[bone].matrixWorld);
-    // Vertex bind coordinates are stored in world-relative native MDL space.
-    // Remove the root's view transform to match skinned mesh-local binding.
-    vertexWork.applyMatrix4(rootInverse);
-    vertices.push(vertexWork.x,vertexWork.y,vertexWork.z);
-    const ni=data.normPos+tvert.ni*12;
-    normalWork.set(f32(v,ni),f32(v,ni+4),f32(v,ni+8)).transformDirection(bones[normBone].matrixWorld);
-    normalWork.transformDirection(rootInverse);nrm.push(normalWork.x,normalWork.y,normalWork.z);
-    uvs.push(t.flags&0x2?Math.max(0,Math.min(1,(normalWork.x+1)/2)):tvert.s/t.width,t.flags&0x2?Math.max(0,Math.min(1,(normalWork.y+1)/2)):1-tvert.t/t.height);
-    indices.push(bone,0,0,0);weights.push(1,0,0,0);
-   }
-   // STUDIO_NF_FLATSHADE: use one shared face normal per triangle at bind pose.
-   if(t.flags&0x1){
-    const a=new THREE.Vector3(),b=new THREE.Vector3(),c=new THREE.Vector3(),ab=new THREE.Vector3(),ac=new THREE.Vector3();
-    for(let i=0;i<vertices.length;i+=9){
-     a.set(vertices[i],vertices[i+1],vertices[i+2]);b.set(vertices[i+3],vertices[i+4],vertices[i+5]);c.set(vertices[i+6],vertices[i+7],vertices[i+8]);
-     ab.subVectors(b,a);ac.subVectors(c,a);ab.cross(ac).normalize();
-     for(let k=0;k<3;k++){nrm[i+3*k]=ab.x;nrm[i+3*k+1]=ab.y;nrm[i+3*k+2]=ab.z}
+  try{
+   for(const data of parsed.meshes){
+    const vertices=[],uvs=[],nrm=[],indices=[],weights=[];const t=parsed.textures[data.texture];const v=parsed.view;
+    for(const tvert of data.triangles){
+     const bone=v.getUint8(data.info+tvert.vi),normBone=v.getUint8(data.normInfo+tvert.ni);
+     if(bone>=bones.length||normBone>=bones.length)throw Error('Vertex bone out of range');
+     const idx=data.pos+tvert.vi*12;
+     vertexWork.set(f32(v,idx),f32(v,idx+4),f32(v,idx+8)).applyMatrix4(bones[bone].matrixWorld);
+     // Vertex bind coordinates are stored in world-relative native MDL space.
+     // Remove the root's view transform to match skinned mesh-local binding.
+     vertexWork.applyMatrix4(rootInverse);
+     vertices.push(vertexWork.x,vertexWork.y,vertexWork.z);
+     const ni=data.normPos+tvert.ni*12;
+     normalWork.set(f32(v,ni),f32(v,ni+4),f32(v,ni+8)).transformDirection(bones[normBone].matrixWorld);
+     normalWork.transformDirection(rootInverse);nrm.push(normalWork.x,normalWork.y,normalWork.z);
+     uvs.push(t.flags&0x2?Math.max(0,Math.min(1,(normalWork.x+1)/2)):tvert.s/t.width,t.flags&0x2?Math.max(0,Math.min(1,(normalWork.y+1)/2)):1-tvert.t/t.height);
+     indices.push(bone,0,0,0);weights.push(1,0,0,0);
     }
-   }
-   const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));geo.setAttribute('normal',new THREE.Float32BufferAttribute(nrm,3));geo.setAttribute('uv',new THREE.Float32BufferAttribute(uvs,2));geo.setAttribute('skinIndex',new THREE.Uint16BufferAttribute(indices,4));geo.setAttribute('skinWeight',new THREE.Float32BufferAttribute(weights,4));
-   const mesh=new THREE.SkinnedMesh(geo,materials[data.texture]);mesh.name='mdl_mesh_'+root.children.length;mesh.userData.mdlPart=data.part;mesh.userData.texName=String(t&&t.name||'');mesh.frustumCulled=false;root.add(mesh);
-   root.updateMatrixWorld(true);mesh.bind(skeleton,mesh.matrixWorld);
-  }
-  const clips=[],clipCounts=new Map();
-  for(const seq of parsed.sequences){
-   if(options.preview&&seq.name!=='idle1')continue;
-   const times=[],positionTracks=bones.map(()=>[]),rotationTracks=bones.map(()=>[]);
-   for(let frame=0;frame<seq.frames;frame++){
-    times.push(frame/seq.fps);
-    for(let b=0;b<bones.length;b++){
-     const def=parsed.bones[b],anim=seq.animindex+b*12;
-     const p=def.position.map((val,j)=>val+def.scale[j]*channelValue(parsed,anim,j,frame));
-     const r=def.rotation.map((val,j)=>val+def.scale[j+3]*channelValue(parsed,anim,j+3,frame));
-     const q=angleQuat(r,THREE);positionTracks[b].push(...p);rotationTracks[b].push(q.x,q.y,q.z,q.w);
+    // STUDIO_NF_FLATSHADE: use one shared face normal per triangle at bind pose.
+    if(t.flags&0x1){
+     const a=new THREE.Vector3(),b=new THREE.Vector3(),c=new THREE.Vector3(),ab=new THREE.Vector3(),ac=new THREE.Vector3();
+     for(let i=0;i<vertices.length;i+=9){
+      a.set(vertices[i],vertices[i+1],vertices[i+2]);b.set(vertices[i+3],vertices[i+4],vertices[i+5]);c.set(vertices[i+6],vertices[i+7],vertices[i+8]);
+      ab.subVectors(b,a);ac.subVectors(c,a);ab.cross(ac).normalize();
+      for(let k=0;k<3;k++){nrm[i+3*k]=ab.x;nrm[i+3*k+1]=ab.y;nrm[i+3*k+2]=ab.z}
+     }
     }
+    const geo=new THREE.BufferGeometry();builtGeos.push(geo);geo.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));geo.setAttribute('normal',new THREE.Float32BufferAttribute(nrm,3));geo.setAttribute('uv',new THREE.Float32BufferAttribute(uvs,2));geo.setAttribute('skinIndex',new THREE.Uint16BufferAttribute(indices,4));geo.setAttribute('skinWeight',new THREE.Float32BufferAttribute(weights,4));
+    usedMaterials.add(materials[data.texture]);
+    const mesh=new THREE.SkinnedMesh(geo,materials[data.texture]);mesh.name='mdl_mesh_'+root.children.length;mesh.userData.mdlPart=data.part;mesh.userData.texName=String(t&&t.name||'');mesh.frustumCulled=false;root.add(mesh);
+    root.updateMatrixWorld(true);mesh.bind(skeleton,mesh.matrixWorld);
    }
-   const tracks=[];for(let b=0;b<bones.length;b++){
-    tracks.push(new THREE.VectorKeyframeTrack(bones[b].name+'.position',times,positionTracks[b]));
-    tracks.push(new THREE.QuaternionKeyframeTrack(bones[b].name+'.quaternion',times,rotationTracks[b]));
+   const clips=[],clipCounts=new Map();
+   for(const seq of parsed.sequences){
+    if(options.preview&&seq.name!=='idle1')continue;
+    const times=[],positionTracks=bones.map(()=>[]),rotationTracks=bones.map(()=>[]);
+    for(let frame=0;frame<seq.frames;frame++){
+     times.push(frame/seq.fps);
+     for(let b=0;b<bones.length;b++){
+      const def=parsed.bones[b],anim=seq.animindex+b*12;
+      const p=def.position.map((val,j)=>val+def.scale[j]*channelValue(parsed,anim,j,frame));
+      const r=def.rotation.map((val,j)=>val+def.scale[j+3]*channelValue(parsed,anim,j+3,frame));
+      const q=angleQuat(r,THREE);positionTracks[b].push(...p);rotationTracks[b].push(q.x,q.y,q.z,q.w);
+     }
+    }
+    const tracks=[];for(let b=0;b<bones.length;b++){
+     tracks.push(new THREE.VectorKeyframeTrack(bones[b].name+'.position',times,positionTracks[b]));
+     tracks.push(new THREE.QuaternionKeyframeTrack(bones[b].name+'.quaternion',times,rotationTracks[b]));
+    }
+    const duration=Math.max(1/seq.fps,(seq.frames-1)/seq.fps);
+    const count=(clipCounts.get(seq.name)||0)+1;clipCounts.set(seq.name,count);
+    clips.push(new THREE.AnimationClip(count===1?seq.name:seq.name+'__'+count,duration,tracks));
    }
-   const duration=Math.max(1/seq.fps,(seq.frames-1)/seq.fps);
-   const count=(clipCounts.get(seq.name)||0)+1;clipCounts.set(seq.name,count);
-   clips.push(new THREE.AnimationClip(count===1?seq.name:seq.name+'__'+count,duration,tracks));
+   for(const mat of materials)if(!usedMaterials.has(mat)){mat.map?.dispose?.();mat.dispose?.();}
+   return {scene:root,animations:clips,nativeMdl:true,report:{name:parsed.name,bones:bones.length,meshes:parsed.meshes.length,vertices:parsed.vertexTotal,triangles:parsed.triangleTotal,textures:parsed.textures.length,attachments:parsed.attachments.length,sequences:parsed.sequences.map(s=>({label:s.name,fps:s.fps,frames:s.frames,events:s.events.length}))}};
+  }catch(e){
+   for(const geo of builtGeos)geo.dispose();
+   for(const mat of materials){mat.map?.dispose?.();mat.dispose?.();}
+   skeleton.dispose();
+   throw e;
   }
-  return {scene:root,animations:clips,nativeMdl:true,report:{name:parsed.name,bones:bones.length,meshes:parsed.meshes.length,vertices:parsed.vertexTotal,triangles:parsed.triangleTotal,textures:parsed.textures.length,attachments:parsed.attachments.length,sequences:parsed.sequences.map(s=>({label:s.name,fps:s.fps,frames:s.frames,events:s.events.length}))}};
  }
  const nativeNames=new Set(['ak47','aug','awp','c4','deagle','elite','famas','fiveseven','flashbang','g3sg1','galil','glock18','hegrenade','knife','knife_r','m249','m3','m4a1','mac10','mp5','p228','p90','scout','sg550','sg552','shield_r','smokegrenade','tmp','ump45','usp','xm1014']);
  function sourceName(asset){
