@@ -1576,10 +1576,13 @@ function damageBot(b,d,part,pt,byPlayer=true,attacker=null,weaponId='',distance=
  if(b.hp<=0&&!b.dead){
   const death=b.crouching?'crouch_die':head?'head':part==='stomach'?'gutshot':'death'+(1+(Math.floor((b.t||0)*10)%3));b.deathClip=b.acts?.[death]?death:'death1';
   b.dead=.001;Phase9.dropBotWeapon(b);if(typeof clearHeldVisual==='function')clearHeldVisual(b);Phase10.onBotDeath(b,attacker);
+  if(typeof LocalBSPNav!=='undefined')LocalBSPNav.recordDanger?.(activeMapData?.local?.graph,b.g.position,b.team,performance.now()/1000);
+  if(attacker&&attacker!==b&&attacker.team!==b.team)attacker.money=Math.min(16000,(attacker.money??2400)+300);
   if(byPlayer&&friendly){money=Math.max(0,money-3300);kills--;}
   if(byPlayer&&!friendly){kills++;money=Math.min(16000,money+300);say(head?'HEADSHOT!':'KILL');CS16SFX.play('events/enemy_died.wav',.11);Phase10.celebratePlayerKill?.()}
   killFeed(b,head,attacker,weaponId||kind,byPlayer);
-  const enemyTeam=playerTeam==='CT'?'T':'CT';if(!BombMode.active()&&roundWait<=0&&b.team===enemyTeam&&bots.filter(x=>x.team===enemyTeam).every(x=>x.dead)){Phase10.roundEnd(playerTeam);roundWait=3}
+  const dmHandled=typeof CS16Features!=='undefined'&&CS16Features.onBotDeath?.(b,byPlayer,attacker);
+  const enemyTeam=playerTeam==='CT'?'T':'CT';if(!dmHandled&&!BombMode.active()&&roundWait<=0&&b.team===enemyTeam&&bots.filter(x=>x.team===enemyTeam).every(x=>x.dead)){Phase10.roundEnd(playerTeam);roundWait=3}
   hud();
  }
 }
@@ -1637,9 +1640,25 @@ function hud(){
 function radar(){
  const c=$('radar').getContext('2d');c.clearRect(0,0,96,96);c.fillStyle='rgba(0,0,0,.45)';c.beginPath();c.arc(48,48,47,0,7);c.fill();GoldSrcSprites.radar(c);c.fillStyle='#4f4';c.beginPath();c.moveTo(48,41);c.lineTo(44,52);c.lineTo(52,52);c.fill();
  const spectating=Phase13.isSpectating(),origin=spectating?cam.position:P.pos;
- const yaw=spectating?cam.rotation.y:P.yaw,s=Math.sin(yaw),co=Math.cos(yaw);
+ const yaw=spectating?cam.rotation.y:P.yaw,s=Math.sin(yaw),co=Math.cos(yaw),nowSec=performance.now()/1000;
+ const spotted=new Set();
  bots.forEach(b=>{if(b.dead||b.team!==playerTeam||spectating&&b===Phase13.getObserved())return;const dx=b.g.position.x-origin.x,dz=b.g.position.z-origin.z,f=-dx*s-dz*co,r=dx*co-dz*s,k=48/32;
-  const x=48+r*k,y=48-f*k;if(Math.hypot(x-48,y-48)<46){c.fillStyle=Phase10.radioBlink?.(b)?'#ffb34d':'#5af';c.beginPath();c.arc(x,y,3,0,7);c.fill()}});
+  const x=48+r*k,y=48-f*k;if(Math.hypot(x-48,y-48)<46){c.fillStyle=Phase10.radioBlink?.(b)?'#ffb34d':'#5af';c.beginPath();c.arc(x,y,3,0,7);c.fill()}
+  if(b.lastSeen?.pos&&nowSec-b.lastSeen.t<2.4)spotted.add(b.lastSeen.pos);
+ });
+ // Teammate-spotted enemies appear briefly as red blips (CS 1.6 radar intel).
+ for(const ep of spotted){
+  const dx=ep.x-origin.x,dz=ep.z-origin.z,f=-dx*s-dz*co,r=dx*co-dz*s,k=48/32;
+  const x=48+r*k,y=48-f*k;if(Math.hypot(x-48,y-48)<45){c.fillStyle='#f44';c.beginPath();c.arc(x,y,2.8,0,7);c.fill();}
+ }
+ // Hostage cyan dots on CT radar.
+ for(const [hp,tag] of (ObjectiveMode.radar?.()||[])){
+  const dx=hp.x-origin.x,dz=hp.z-origin.z;
+  let x=(dx*co-dz*s)*1.5,y=(dx*s+dz*co)*1.5;
+  const fit=Math.max(1,Math.hypot(x,y)/38);x/=fit;y/=fit;
+  c.fillStyle=tag==='H*'&&(Math.floor(nowSec*4)%2===0)?'#fff':'#4ff';
+  c.beginPath();c.arc(48+x,48+y,3,0,7);c.fill();
+ }
  for(const [p,label] of BombMode.radar()){
   const dx=p.x-origin.x,dz=p.z-origin.z;
   let x=(dx*co-dz*s)*1.5,y=(dx*s+dz*co)*1.5;
@@ -1766,10 +1785,11 @@ function update(dt){
  }
  RuntimeHealth.stage('effects');GoldSrcSprites.update(dt);Phase9.update(dt);Phase10.updateFX(dt);
  if(!frozen){prepareCharacterLOD(cam,Q,aiming,Phase13.isSpectating());RuntimeHealth.stage('bots');for(const b of bots.slice()){RuntimeHealth.stage('bot '+(b.botId||b.team));botUpdate(b,dt);}}
- RuntimeHealth.stage('objective');if(!frozen){BombMode.update(dt);ObjectiveMode.update(dt);}Phase13.updateSpectator(dt);BombMode.updateProgressHud?.();
+ RuntimeHealth.stage('objective');if(!frozen){BombMode.update(dt);ObjectiveMode.update(dt);}if(typeof CS16Features!=='undefined')CS16Features.update(dt);Phase13.updateSpectator(dt);BombMode.updateProgressHud?.();
  for(let i=tr.length-1;i>=0;i--){const t=tr[i];t.t-=dt;if(t.t<=0){removeTracer(t);tr.splice(i,1)}}
  for(let i=pt.length-1;i>=0;i--){const p=pt[i];p.t-=dt;p.v.y-=(p.gravity??12)*dt;p.m.position.addScaledVector(p.v,dt);if(p.spin){p.m.rotation.x+=p.spin*dt;p.m.rotation.z+=p.spin*.6*dt;}if(p.t<=0){removeParticle(p);pt.splice(i,1)}}
- if(!BombMode.active())Phase13.checkRoundEnd();
+ const dmActive=typeof CS16Features!=='undefined'&&CS16Features.isRespawnMode?.();
+ if(!dmActive&&!BombMode.active())Phase13.checkRoundEnd();
  if(roundWait>0){roundWait-=dt;if(roundWait<=0){
   $('buyMenu').classList.add('hidden');startRound();
  }}
@@ -1970,7 +1990,7 @@ $('backMenu').onclick=()=>{$('teamScreen').classList.add('hidden');$('matchConfi
 document.querySelectorAll('[data-map]').forEach(b=>b.addEventListener('click',()=>{selectedMapId=b.dataset.map;document.querySelectorAll('[data-map]').forEach(x=>{x.classList.toggle('selected',x===b);x.querySelector('i').textContent=x===b?'SELECTED':'SELECT MAP'});}));
 document.querySelectorAll('[data-team]').forEach(b=>b.addEventListener('click',()=>{playerTeam=b.dataset.team;showClasses()}));
 function worldLim(){return activeMapData&&activeMapData.id!=='dust_block'?Math.max(4,(activeMapData.size||30)-1):29.4}
-function inBuyZone(){if(window.bspCol&&bspCol.buyzones&&bspCol.buyzones.length)return BSP.inBuyzone(bspCol,[P.pos.x,P.pos.y,P.pos.z],playerTeam);
+function inBuyZone(){if(typeof CS16Features!=='undefined'&&CS16Features.isRespawnMode?.())return true;if(window.bspCol&&bspCol.buyzones&&bspCol.buyzones.length)return BSP.inBuyzone(bspCol,[P.pos.x,P.pos.y,P.pos.z],playerTeam);
  if(activeMapData&&activeMapData.id!=='dust_block'&&activeMapData.spawn){const sp=activeMapData.spawn[playerTeam==='CT'?'ct':'t'];if(sp){return Math.hypot(P.pos.x-sp[0],P.pos.z-sp[2])<16}}
  return playerTeam==='CT'?P.pos.z>19&&Math.abs(P.pos.x)<22:P.pos.z< -19&&Math.abs(P.pos.x)<22}
 function throwGrenade(){return Phase9.throwGrenade()}

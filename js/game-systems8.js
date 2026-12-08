@@ -33,9 +33,29 @@ function clearHeldVisual(b){
  for(const mesh of b.weaponModel||[])mesh.parent?.remove(mesh);
  b.weaponModel=[];b.shieldReady=false;b.shieldRaised=false;
 }
+function botBuyForEconomy(b,i){
+ const cash=typeof b.money==='number'?b.money:3500;
+ const ct=b.team==='CT';
+ const rifles=ct?['m4a1','aug','famas']:['ak47','galil','sg552'];
+ const snipers=ct?['awp','scout']:['scout','awp'];
+ const smgs=ct?['mp5','p90','ump45','tmp']:['mp5','p90','mac10','ump45'];
+ const eco=ct?['deagle','fiveseven','usp']:['deagle','elite','glock18'];
+ let pick;
+ if(cash>=4750&&i%5===0)pick=snipers[i%snipers.length];
+ else if(cash>=3100)pick=rifles[i%rifles.length];
+ else if(cash>=1800)pick=smgs[i%smgs.length];
+ else pick=eco[i%eco.length];
+ const price=W[pick]?.price||0;
+ if(typeof b.money==='number'&&price<=b.money){
+  b.money-=price;
+  if(b.money>=1000){b.armor=100;b.helmet=true;b.money-=1000;}
+  else if(b.money>=650){b.armor=100;b.money-=650;}
+ }
+ return pick;
+}
 function equipBot(b,i,preferredId=null){
  if(!b)return;
- const id=preferredId||BOT_POOLS[b.team][i%BOT_POOLS[b.team].length],w=W[id];if(!w)return;
+ const id=preferredId||botBuyForEconomy(b,i)||BOT_POOLS[b.team][i%BOT_POOLS[b.team].length],w=W[id];if(!w)return;
  clearHeldVisual(b);const token=b.weaponLoadToken;
  Object.assign(b,{weaponId:id,damage:w.dmg,fireRate:w.rate,
   effectiveRange:(w.slot==='pistol'?32:Math.max(38,70-w.sp*800))*(b.skill?.range||1),

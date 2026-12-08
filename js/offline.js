@@ -58,9 +58,19 @@
 
  if(button){
   button.disabled=true;
-  button.addEventListener('click',()=>{
+  button.addEventListener('click',async()=>{
    if(!busy&&!waiting()&&!refreshing){
-    try{navigator.storage?.persist?.().catch(()=>{})}catch(_){}
+    try{
+     if(navigator.storage?.estimate){
+      const est=await navigator.storage.estimate();
+      const free=(est.quota||0)-(est.usage||0);
+      if(est.quota&&free<420*1024*1024){
+       show(`Ruang cache browser terbatas (${Math.max(0,Math.round(free/1048576))} MiB tersisa; butuh ~420 MiB). Tetap bisa main online atau lewat APK.`);
+       return;
+      }
+     }
+     navigator.storage?.persist?.().catch(()=>{});
+    }catch(_){}
     message('OFFLINE_PREPARE');
    }
   });

@@ -587,17 +587,34 @@ const LocalBSPNav=(()=>{
     end=best;
    }
    nav.end=end;
-   // Congestion and observed threats affect route cost, not connectivity.
+   // Congestion, lateral lane bias, and teammate death heat diversify bot corridors.
    const teammates=typeof bots==='undefined'?[]:bots.filter(b=>b!==bot&&!b.dead&&b.team===bot.team).map(b=>b.g.position.toArray());
    const threat=bot.lastSeen&&now-bot.lastSeen.t<4?bot.lastSeen.pos.toArray():null;
+   if(bot.laneBias==null)bot.laneBias=(((bot.teamIndex||0)%3)-1); // -1 left, 0 mid, +1 right
+   let laneNx=0,laneNz=0,midX=0,midZ=0,useLane=false;
+   if(start&&end&&bot.laneBias!==0){
+    const sdx=end.pos[0]-start.pos[0],sdz=end.pos[2]-start.pos[2],slen=Math.hypot(sdx,sdz);
+    if(slen>10){laneNx=-sdz/slen;laneNz=sdx/slen;midX=(start.pos[0]+end.pos[0])*.5;midZ=(start.pos[2]+end.pos[2])*.5;useLane=true;}
+   }
+   const dangers=(graph.dangerZones||[]).filter(d=>d.until>now&&d.team===bot.team);
    const costs=new Map();
    const spread=(bot.teamIndex||0)*2654435761;
    const weight=(a,b)=>{
     if(costs.has(b))return costs.get(b);
-    const p=graph.nodes[b].pos;let cost=1+(((b*2246822519+spread)>>>0)%1000)/1000*.35;
-    for(const q of teammates){const dx=p[0]-q[0],dy=p[1]-q[1],dz=p[2]-q[2];if(dx*dx+dz*dz<3&&Math.abs(dy)<1)cost+=(graph.nodes[b].ladder||graph.nodes[b].narrow)? .45 : .18;}
-    if(threat&&bot.personality==='defensive'&&Math.hypot(p[0]-threat[0],p[1]-threat[1],p[2]-threat[2])<7)cost+=.5;
-    const result=Math.min(2.5,cost);costs.set(b,result);return result;
+    const p=graph.nodes[b].pos;let cost=1+(((b*2246822519+spread)>>>0)%1000)/1000*.55;
+    if(useLane){
+     const lateral=(p[0]-midX)*laneNx+(p[2]-midZ)*laneNz;
+     const align=lateral*bot.laneBias;
+     if(align<-1.5)cost+=Math.min(2.1,Math.abs(align)*.16);
+     else if(align>1.5)cost=Math.max(.65,cost-Math.min(.32,align*.025));
+    }
+    for(const d of dangers){
+     const ddx=p[0]-d.x,ddz=p[2]-d.z;
+     if(ddx*ddx+ddz*ddz<56)cost+=d.weight;
+    }
+    for(const q of teammates){const dx=p[0]-q[0],dy=p[1]-q[1],dz=p[2]-q[2];if(dx*dx+dz*dz<3&&Math.abs(dy)<1)cost+=(graph.nodes[b].ladder||graph.nodes[b].narrow)? .55 : .24;}
+    if(threat&&bot.personality==='defensive'&&Math.hypot(p[0]-threat[0],p[1]-threat[1],p[2]-threat[2])<7)cost+=.6;
+    const result=Math.min(5.5,cost);costs.set(b,result);return result;
    };
    for(const [edge,until] of nav.jumpCooldown||[])if(until<=now)nav.jumpCooldown.delete(edge);
    const blocked=new Set([...nav.blocked,...(nav.jumpCooldown?.keys()||[])]);
@@ -853,5 +870,12 @@ const LocalBSPNav=(()=>{
   if(!ladderPoint(col,h)&&!waterPoint(col,h)){const small=hull!==col,floor=floorAt(hull,small?lower(h):h,40);if(floor)h=small?raise(floor):floor;}
   return near(graph,pos,hull,h,graph.teamAllowed?.[bot.team]);
  }
- return {build,fromPwf,fromNav,fromGraph,validate,refreshGeometry,steer,floorAt,walkable,distanceField,defenseStation,attach,near,jumpLink,predictJump,jumpCommand,boostCommand,elevationPursuit,windowPassage,windowDetour,windowProgress,ladderLink,waterLink,waterExitLink,teamAllows};
+ function recordDanger(graph,pos,team,now=performance.now()/1000){
+  if(!graph||!pos||!team)return;
+  const list=graph.dangerZones=(graph.dangerZones||[]).filter(d=>d.until>now);
+  list.push({x:pos.x,z:pos.z,team,until:now+28,weight:2.4});
+  if(list.length>24)list.splice(0,list.length-24);
+ }
+ function clearDanger(graph){if(graph)graph.dangerZones=[];}
+ return {build,fromPwf,fromNav,fromGraph,validate,refreshGeometry,steer,floorAt,walkable,distanceField,defenseStation,attach,near,jumpLink,predictJump,jumpCommand,boostCommand,elevationPursuit,windowPassage,windowDetour,windowProgress,ladderLink,waterLink,waterExitLink,teamAllows,recordDanger,clearDanger};
 })();
